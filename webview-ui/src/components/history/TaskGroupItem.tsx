@@ -68,7 +68,7 @@ const TaskGroupItem = ({
 				hasSubtasks={hasSubtasks}
 			/>
 
-			{/* Subtask collapsible row — shows total recursive count */}
+			{/* Subtask collapsible row - shows total recursive count */}
 			{hasSubtasks && (
 				<SubtaskCollapsibleRow count={totalSubtaskCount} isExpanded={isExpanded} onToggle={onToggleExpand} />
 			)}

@@ -5,7 +5,7 @@
 <h1 align="center">Light Coder</h1>
 
 <p align="center">
-  <strong>The Autonomous AI Coding Assistant for VS Code — Fast, Precise, and Extensible.</strong>
+  <strong>The Autonomous AI Coding Assistant for VS Code - Fast, Precise, and Extensible.</strong>
 </p>
 
 <p align="center">
@@ -18,25 +18,25 @@
 <details>
   <summary>🌐 Available languages</summary>
 
-- [English](README.md)
-- [Català](locales/ca/README.md)
-- [Deutsch](locales/de/README.md)
-- [Español](locales/es/README.md)
-- [Français](locales/fr/README.md)
-- [हिंदी](locales/hi/README.md)
-- [Bahasa Indonesia](locales/id/README.md)
-- [Italiano](locales/it/README.md)
-- [日本語](locales/ja/README.md)
-- [한국어](locales/ko/README.md)
-- [Nederlands](locales/nl/README.md)
-- [Polski](locales/pl/README.md)
-- [Português (BR)](locales/pt-BR/README.md)
-- [Русский](locales/ru/README.md)
-- [Türkçe](locales/tr/README.md)
-- [Tiếng Việt](locales/vi/README.md)
-- [简体中文](locales/zh-CN/README.md)
-- [繁體中文](locales/zh-TW/README.md)
-  </details>
+- [English](https://github.com/Aman-i1/Light-Coder/blob/main/README.md)
+- [Català](https://github.com/Aman-i1/Light-Coder/blob/main/locales/ca/README.md)
+- [Deutsch](https://github.com/Aman-i1/Light-Coder/blob/main/locales/de/README.md)
+- [Español](https://github.com/Aman-i1/Light-Coder/blob/main/locales/es/README.md)
+- [Français](https://github.com/Aman-i1/Light-Coder/blob/main/locales/fr/README.md)
+- [हिंदी](https://github.com/Aman-i1/Light-Coder/blob/main/locales/hi/README.md)
+- [Bahasa Indonesia](https://github.com/Aman-i1/Light-Coder/blob/main/locales/id/README.md)
+- [Italiano](https://github.com/Aman-i1/Light-Coder/blob/main/locales/it/README.md)
+- [日本語](https://github.com/Aman-i1/Light-Coder/blob/main/locales/ja/README.md)
+- [한국어](https://github.com/Aman-i1/Light-Coder/blob/main/locales/ko/README.md)
+- [Nederlands](https://github.com/Aman-i1/Light-Coder/blob/main/locales/nl/README.md)
+- [Polski](https://github.com/Aman-i1/Light-Coder/blob/main/locales/pl/README.md)
+- [Português (BR)](https://github.com/Aman-i1/Light-Coder/blob/main/locales/pt-BR/README.md)
+- [Русский](https://github.com/Aman-i1/Light-Coder/blob/main/locales/ru/README.md)
+- [Türkçe](https://github.com/Aman-i1/Light-Coder/blob/main/locales/tr/README.md)
+- [Tiếng Việt](https://github.com/Aman-i1/Light-Coder/blob/main/locales/vi/README.md)
+- [简体中文](https://github.com/Aman-i1/Light-Coder/blob/main/locales/zh-CN/README.md)
+- [繁體中文](https://github.com/Aman-i1/Light-Coder/blob/main/locales/zh-TW/README.md)
+</details>
 
 ---
 

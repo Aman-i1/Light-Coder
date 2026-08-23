@@ -27,7 +27,7 @@ const baseState = (overrides: Partial<State> = {}): State =>
 
 const manageConfig = (action: string) => JSON.stringify({ tool: "manageConfig", action, content: action })
 
-describe("checkAutoApproval — manageConfig", () => {
+describe("checkAutoApproval - manageConfig", () => {
 	it("asks by default, even with auto-approval switched on globally", async () => {
 		const result = await checkAutoApproval({
 			state: baseState(),

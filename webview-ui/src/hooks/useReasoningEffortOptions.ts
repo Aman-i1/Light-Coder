@@ -42,7 +42,7 @@ export function useReasoningEffortOptions(
 		// "disable" turns off reasoning entirely; "none" is a valid reasoning level.
 		// Both display as "None" in the UI but behave differently.
 		// Add "disable" only when reasoning is optional AND the model didn't give an
-		// explicit array — when it did, respect those exact values.
+		// explicit array - when it did, respect those exact values.
 		const shouldAutoAddDisable =
 			!modelInfo?.requiredReasoningEffort && supports === true && !baseAvailableOptions.includes("disable")
 		const availableOptions: ReadonlyArray<ReasoningEffortOption> = shouldAutoAddDisable

@@ -1,72 +1,75 @@
 <p align="center">
-  <a href="https://marketplace.visualstudio.com/items?itemName=RooVeterinaryInc.roo-cline"><img src="https://img.shields.io/badge/VS_Code_Marketplace-007ACC?style=flat&logo=visualstudiocode&logoColor=white" alt="VS Code Marketplace"></a>
-  <a href="https://x.com/roocode"><img src="https://img.shields.io/badge/roocode-000000?style=flat&logo=x&logoColor=white" alt="X"></a>
+  <img src="../../src/assets/icons/icon.png" alt="Light Coder Logo" width="120" height="120" style="border-radius: 24px;" />
 </p>
-# Roo Code
 
-> AI로 강화된 너의 개발 팀, 네 에디터 안에
+<h1 align="center">Light Coder (한국어)</h1>
+
+<p align="center">
+  <strong>VS Code용 자율 AI 코딩 어시스턴트 - 빠르고 정밀하며 확장 가능합니다.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Aman-i1/Light-Coder/releases"><img src="https://img.shields.io/badge/version-3.54.0-blue.svg?style=flat" alt="Version 3.54.0"></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-green.svg?style=flat" alt="License: Apache-2.0"></a>
+  <a href="https://code.visualstudio.com/"><img src="https://img.shields.io/badge/VS%20Code-1.84.0+-007ACC.svg?style=flat&logo=visualstudiocode&logoColor=white" alt="VS Code"></a>
+</p>
 
 <details>
-  <summary>🌐 사용 가능한 언어</summary>
+  <summary>🌐 Available languages</summary>
 
-- [English](../../README.md)
-- [Català](../ca/README.md)
-- [Deutsch](../de/README.md)
-- [Español](../es/README.md)
-- [Français](../fr/README.md)
-- [हिंदी](../hi/README.md)
-- [Bahasa Indonesia](../id/README.md)
-- [Italiano](../it/README.md)
-- [日本語](../ja/README.md)
-- [한국어](../ko/README.md)
-- [Nederlands](../nl/README.md)
-- [Polski](../pl/README.md)
-- [Português (BR)](../pt-BR/README.md)
-- [Русский](../ru/README.md)
-- [Türkçe](../tr/README.md)
-- [Tiếng Việt](../vi/README.md)
-- [简体中文](../zh-CN/README.md)
-- [繁體中文](../zh-TW/README.md)
-- ...
-    </details>
-
----
-
-## Roo Code가 당신을 위해 무엇을 할 수 있을까요?
-
-- 자연어 설명으로 코드 생성
-- 모드로 적응: 코드, 아키텍트, 질문, 디버그 및 사용자 지정 모드
-- 기존 코드 리팩터링 및 디버깅
-- 문서 작성 및 업데이트
-- 코드베이스에 대한 질문에 답변
-- 반복적인 작업 자동화
-- MCP 서버 활용
-
-## 모드
-
-Roo Code는 당신의 작업 방식에 맞춰 적응합니다.
-
-- 코드 모드: 일상적인 코딩, 편집 및 파일 작업
-- 아키텍트 모드: 시스템, 사양 및 마이그레이션 계획
-- 질문 모드: 빠른 답변, 설명 및 문서
-- 디버그 모드: 문제 추적, 로그 추가, 근본 원인 격리
-- 사용자 지정 모드: 팀이나 워크플로우를 위한 특수 모드 구축
-
-자세히: [모드 사용](https://roocodeinc.github.io/Roo-Code/basic-usage/using-modes) • [사용자 지정 모드](https://roocodeinc.github.io/Roo-Code/advanced-usage/custom-modes)
-
-## 리소스
-
-- **[문서](https://roocodeinc.github.io/Roo-Code/):** Roo Code 설치, 구성 및 마스터하기 위한 공식 가이드.
-- **[GitHub 문제](https://github.com/RooCodeInc/Roo-Code/issues):** 버그를 보고하고 개발을 추적하세요.
+- [English](https://github.com/Aman-i1/Light-Coder/blob/main/README.md)
+- [Català](https://github.com/Aman-i1/Light-Coder/blob/main/locales/ca/README.md)
+- [Deutsch](https://github.com/Aman-i1/Light-Coder/blob/main/locales/de/README.md)
+- [Español](https://github.com/Aman-i1/Light-Coder/blob/main/locales/es/README.md)
+- [Français](https://github.com/Aman-i1/Light-Coder/blob/main/locales/fr/README.md)
+- [हिंदी](https://github.com/Aman-i1/Light-Coder/blob/main/locales/hi/README.md)
+- [Bahasa Indonesia](https://github.com/Aman-i1/Light-Coder/blob/main/locales/id/README.md)
+- [Italiano](https://github.com/Aman-i1/Light-Coder/blob/main/locales/it/README.md)
+- [日本語](https://github.com/Aman-i1/Light-Coder/blob/main/locales/ja/README.md)
+- [한국어](https://github.com/Aman-i1/Light-Coder/blob/main/locales/ko/README.md)
+- [Nederlands](https://github.com/Aman-i1/Light-Coder/blob/main/locales/nl/README.md)
+- [Polski](https://github.com/Aman-i1/Light-Coder/blob/main/locales/pl/README.md)
+- [Português (BR)](https://github.com/Aman-i1/Light-Coder/blob/main/locales/pt-BR/README.md)
+- [Русский](https://github.com/Aman-i1/Light-Coder/blob/main/locales/ru/README.md)
+- [Türkçe](https://github.com/Aman-i1/Light-Coder/blob/main/locales/tr/README.md)
+- [Tiếng Việt](https://github.com/Aman-i1/Light-Coder/blob/main/locales/vi/README.md)
+- [简体中文](https://github.com/Aman-i1/Light-Coder/blob/main/locales/zh-CN/README.md)
+- [繁體中文](https://github.com/Aman-i1/Light-Coder/blob/main/locales/zh-TW/README.md)
+</details>
 
 ---
 
-## 면책 조항
+## ⚡ Light Coder란 무엇인가요?
 
-**참고:** Roo Code, Inc.는 Roo Code, 관련 타사 도구 또는 그 결과물과 관련하여 제공되거나 사용 가능하게 된 어떠한 코드, 모델 또는 기타 도구에 대해서도 어떠한 진술이나 보증을 하지 **않습니다**. 귀하는 그러한 도구나 결과물의 사용과 관련된 **모든 위험**을 부담합니다. 해당 도구는 **"있는 그대로"** 및 **"사용 가능한 대로"** 제공됩니다. 그러한 위험에는 지적 재산권 침해, 사이버 취약성 또는 공격, 편견, 부정확성, 오류, 결함, 바이러스, 다운타임, 재산 손실 또는 손상 및/또는 개인 상해가 포함될 수 있으며 이에 국한되지 않습니다. 귀하는 그러한 도구 또는 결과물의 사용(합법성, 적절성 및 그 결과를 포함하되 이에 국한되지 않음)에 대해 전적으로 책임을 집니다.
+Light Coder는 Visual Studio Code에 직접 통합된 자율적이고 컨텍스트를 인식하는 AI 페어 프로그래머입니다.
+
+- **Multi-Provider AI**: Anthropic Claude, OpenAI, Google Gemini, Bedrock, Vertex, DeepSeek, OpenRouter, Ollama.
+- **Native Tool Calling**: Function calling for files, diffs, terminals, and configuration.
+- **Security & Protected Files**: Automatic protection (🛡️) and secret redaction.
+- **Model Context Protocol (MCP)**: Extensible MCP server integrations in isolated storage.
 
 ---
 
-## 라이선스
+## 🎭 특화 모드
 
-[Apache 2.0 © 2025 Roo Code, Inc.](../../LICENSE)
+| Mode | Icon | Description |
+|---|:---:|---|
+| **Code** | 💻 | Full coding, file modifications, terminal commands |
+| **Architect** | 🏛️ | Architecture, system designs, specs (.md files) |
+| **Ask** | 💬 | Read-only codebase exploration & questions |
+| **Debug** | 🪲 | Hypothesis-driven error diagnosis and logging |
+| **Custom** | ⚙️ | Tailored modes with custom prompts and permissions |
+
+---
+
+## 🚀 설치 방법
+
+```bash
+code --install-extension bin/light-coder-3.54.0.vsix
+```
+
+---
+
+## 📄 라이선스
+
+[Apache 2.0 License](../../LICENSE)

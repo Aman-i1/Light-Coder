@@ -281,7 +281,7 @@ describe("CodeIndexOrchestrator - stopIndexing", () => {
 		orchestrator.stopIndexing()
 		await indexingPromise
 
-		// Should NOT have set Error state — abort is handled gracefully
+		// Should NOT have set Error state - abort is handled gracefully
 		const errorCalls = stateManager.setSystemState.mock.calls.filter((call: any[]) => call[0] === "Error")
 		expect(errorCalls).toHaveLength(0)
 

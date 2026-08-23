@@ -34,7 +34,7 @@ Type a clear, concise description of what you want Roo Code to do in the chat bo
 - "Write a Python function that adds two numbers."
 - "Create an HTML file for a simple website with the title 'Roo test'"
 
-No special commands or syntax needed—just use plain English.
+No special commands or syntax needed-just use plain English.
 
 <figure>
   <img src="/img/your-first-task/your-first-task-6.png" alt="Typing a task in the Roo Code chat interface" width="400" />
@@ -84,4 +84,4 @@ You've now completed your first task with Roo Code! Through this process, you've
 - The approval-based workflow that keeps you in control
 - The iterative approach Roo Code uses to solve problems step-by-step
 
-This iterative, approval-based workflow is at the core of how Roo Code works—letting AI handle the tedious parts of coding while you maintain complete oversight. Now that you understand the basics, you're ready to tackle more complex tasks, explore different [modes](/basic-usage/using-modes) for specialized workflows, or try the [auto-approval feature](/features/auto-approving-actions) to speed up repetitive tasks.
+This iterative, approval-based workflow is at the core of how Roo Code works-letting AI handle the tedious parts of coding while you maintain complete oversight. Now that you understand the basics, you're ready to tackle more complex tasks, explore different [modes](/basic-usage/using-modes) for specialized workflows, or try the [auto-approval feature](/features/auto-approving-actions) to speed up repetitive tasks.

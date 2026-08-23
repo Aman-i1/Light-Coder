@@ -37,7 +37,7 @@
 	"create": "Erstellen",
 	"creating": "Wird erstellt...",
 	"copyingFiles": "Dateien werden kopiert...",
-	"copyingProgress": "{{item}} — {{copied}} kopiert",
+	"copyingProgress": "{{item}} - {{copied}} kopiert",
 	"cancel": "Abbrechen",
 	"deleteWorktree": "Worktree löschen",
 	"deleteWarning": "Diese Aktion kann nicht rückgängig gemacht werden. Folgendes wird gelöscht:",

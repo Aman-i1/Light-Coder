@@ -564,7 +564,7 @@ describe("ClineProvider", () => {
 		expect(mockPostMessage).not.toHaveBeenCalled()
 	})
 
-	test("dispose is idempotent — second call is a no-op", async () => {
+	test("dispose is idempotent - second call is a no-op", async () => {
 		await provider.resolveWebviewView(mockWebviewView)
 
 		await provider.dispose()

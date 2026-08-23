@@ -37,7 +37,7 @@
 	"create": "Create",
 	"creating": "Creating...",
 	"copyingFiles": "Copying files...",
-	"copyingProgress": "{{item}} — {{copied}} copied",
+	"copyingProgress": "{{item}} - {{copied}} copied",
 	"cancel": "Cancel",
 	"deleteWorktree": "Delete Worktree",
 	"deleteWarning": "This can't be undone. It will delete:",

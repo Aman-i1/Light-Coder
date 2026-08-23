@@ -526,7 +526,7 @@ describe("ChatView - Sound Debounce", () => {
 		// Clear any setup calls
 		mockPlayFunction.mockClear()
 
-		// First completion_result — should trigger celebration sound
+		// First completion_result - should trigger celebration sound
 		mockPostMessage({
 			soundEnabled: true,
 			messageQueue: [],
@@ -540,7 +540,7 @@ describe("ChatView - Sound Debounce", () => {
 			expect(mockPlayFunction).toHaveBeenCalledTimes(1)
 		})
 
-		// Simulate only 50ms passing — still inside the 100ms debounce window
+		// Simulate only 50ms passing - still inside the 100ms debounce window
 		dateNowSpy.mockReturnValue(now + 50)
 
 		// Second completion_result with slightly different content to force useDeepCompareEffect re-fire
@@ -578,7 +578,7 @@ describe("ChatView - Sound Debounce", () => {
 		// Clear any setup calls
 		mockPlayFunction.mockClear()
 
-		// First completion_result — triggers sound
+		// First completion_result - triggers sound
 		mockPostMessage({
 			soundEnabled: true,
 			messageQueue: [],
@@ -605,7 +605,7 @@ describe("ChatView - Sound Debounce", () => {
 			],
 		})
 
-		// This time the debounce window has elapsed — sound should play again
+		// This time the debounce window has elapsed - sound should play again
 		await waitFor(() => {
 			expect(mockPlayFunction).toHaveBeenCalledTimes(2)
 		})

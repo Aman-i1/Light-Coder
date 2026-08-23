@@ -100,7 +100,7 @@
 		},
 		"modelAgnostic": {
 			"title": "Apportez votre propre modèle",
-			"description": "Utilisez votre propre clé de fournisseur ou même exécutez une inférence locale — pas de majoration, pas de verrouillage, pas de restrictions"
+			"description": "Utilisez votre propre clé de fournisseur ou même exécutez une inférence locale - pas de majoration, pas de verrouillage, pas de restrictions"
 		}
 	},
 	"selectMode": "Sélectionner le mode d'interaction",

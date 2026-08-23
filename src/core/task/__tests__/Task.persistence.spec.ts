@@ -411,7 +411,7 @@ describe("Task persistence", () => {
 		})
 	})
 
-	// ── flushPendingToolResultsToHistory — save failure/success ───────────
+	// ── flushPendingToolResultsToHistory - save failure/success ───────────
 
 	describe("flushPendingToolResultsToHistory persistence", () => {
 		it("retains userMessageContent on save failure", async () => {

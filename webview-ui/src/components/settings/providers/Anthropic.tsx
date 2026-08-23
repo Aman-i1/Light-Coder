@@ -161,7 +161,7 @@ export const Anthropic = ({ apiConfiguration, setApiConfigurationField }: Anthro
 							{t("settings:providers.anthropicUseAuthToken")}
 						</Checkbox>
 
-						{/* Extra headers for the gateway — tenant routing, org ids, etc. */}
+						{/* Extra headers for the gateway - tenant routing, org ids, etc. */}
 						<div className="mt-3">
 							<div className="flex justify-between items-center mb-2">
 								<label className="block font-medium">{t("settings:providers.customHeaders")}</label>

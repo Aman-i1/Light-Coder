@@ -148,7 +148,7 @@
 
 ## [3.48.0] - 2026-02-17
 
-- Add Anthropic Claude Sonnet 4.6 support across all providers — Anthropic, Bedrock, Vertex, OpenRouter, and Vercel AI Gateway (PR #11509 by @PeterDaveHello)
+- Add Anthropic Claude Sonnet 4.6 support across all providers - Anthropic, Bedrock, Vertex, OpenRouter, and Vercel AI Gateway (PR #11509 by @PeterDaveHello)
 - Add lock toggle to pin API config across all modes in a workspace (PR #11295 by @hannesrudolph)
 - Fix: Prevent parent task state loss during orchestrator delegation (PR #11281 by @hannesrudolph)
 - Fix: Resolve race condition in new_task delegation that loses parent task history (PR #11331 by @daniel-lxs)
@@ -200,7 +200,7 @@
 
 ![3.45.0 Release - Smart Code Folding](/releases/3.45.0-release.png)
 
-- Smart Code Folding: Context condensation now intelligently preserves a lightweight map of files you worked on—function signatures, class declarations, and type definitions—so Roo can continue referencing them accurately after condensing. Files are prioritized by most recent access, with a ~50k character budget ensuring your latest work is always preserved. (Idea by @shariqriazz, PR #10942 by @hannesrudolph)
+- Smart Code Folding: Context condensation now intelligently preserves a lightweight map of files you worked on-function signatures, class declarations, and type definitions-so Roo can continue referencing them accurately after condensing. Files are prioritized by most recent access, with a ~50k character budget ensuring your latest work is always preserved. (Idea by @shariqriazz, PR #10942 by @hannesrudolph)
 
 ## [3.44.2] - 2026-01-27
 

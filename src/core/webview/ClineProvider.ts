@@ -1285,7 +1285,7 @@ export class ClineProvider
 
 		this.emit(RooCodeEventName.ModeChanged, newMode)
 
-		// If workspace lock is on, keep the current API config — don't load mode-specific config
+		// If workspace lock is on, keep the current API config - don't load mode-specific config
 		const lockApiConfigAcrossModes = this.context.workspaceState.get("lockApiConfigAcrossModes", false)
 		if (lockApiConfigAcrossModes) {
 			await this.postStateToWebview()
@@ -2874,7 +2874,7 @@ export class ClineProvider
 		// (and writing to globalState via saveClineMessages → updateTaskHistory)
 		// before we persist the parent's delegation metadata in step 5.
 		// Without this, the child's fire-and-forget startTask() races with step 5,
-		// and the last writer to globalState overwrites the other's changes—
+		// and the last writer to globalState overwrites the other's changes-
 		// causing the parent's delegation fields to be lost.
 		const child = await this.createTask(message, undefined, parent as any, {
 			initialTodos,

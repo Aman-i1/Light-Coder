@@ -14,10 +14,10 @@ keywords:
 
 # Custom Tools
 
-Define TypeScript or JavaScript tools that Roo can call like built-in tools—standardize team workflows instead of re-prompting the same steps every task.
+Define TypeScript or JavaScript tools that Roo can call like built-in tools-standardize team workflows instead of re-prompting the same steps every task.
 
 :::warning Experimental Feature
-Custom tools is an experimental feature. Custom tools are **automatically approved** when enabled—Roo won't ask for permission before running them. Only enable this feature if you trust your tool code.
+Custom tools is an experimental feature. Custom tools are **automatically approved** when enabled-Roo won't ask for permission before running them. Only enable this feature if you trust your tool code.
 :::
 
 ---
@@ -59,7 +59,7 @@ export default defineCustomTool({
 - **`parameters`**: Zod schema converted to JSON Schema for validation
 - **`execute`**: Async function returning a string result to Roo
 
-Tools are dynamically loaded and transpiled with esbuild. Automatic reload on file changes isn't reliable—use the **Refresh Custom Tools** command to pick up changes immediately.
+Tools are dynamically loaded and transpiled with esbuild. Automatic reload on file changes isn't reliable-use the **Refresh Custom Tools** command to pick up changes immediately.
 
 ---
 
@@ -71,7 +71,7 @@ Tools are dynamically loaded and transpiled with esbuild. Automatic reload on fi
 
 <img src="/img/custom-tools/custom-tools.png" alt="Enable custom tools toggle in experimental settings" width="400" />
 
-**Critical:** When enabled, custom tools are **auto-approved**—Roo runs them without asking. Disable if you don't trust the tool code.
+**Critical:** When enabled, custom tools are **auto-approved**-Roo runs them without asking. Disable if you don't trust the tool code.
 
 ---
 
@@ -118,7 +118,7 @@ export default defineCustomTool({
 
 ## Per-Tool Environment Variables
 
-Roo copies `.env` and `.env.*` files from your tool directory into the tool's cache folder so your tool can load them at runtime. **Roo does not automatically inject these variables into `process.env`**—your tool must load them itself.
+Roo copies `.env` and `.env.*` files from your tool directory into the tool's cache folder so your tool can load them at runtime. **Roo does not automatically inject these variables into `process.env`**-your tool must load them itself.
 
 **Setup:**
 
@@ -180,7 +180,7 @@ Roo copies `.env` and `.env.*` files from your tool directory into the tool's ca
 
 ## Limits
 
-- **No approval prompts**: Tools are auto-approved when the feature is enabled—security trade-off for convenience
+- **No approval prompts**: Tools are auto-approved when the feature is enabled-security trade-off for convenience
 - **String-only results**: Tools must return strings (Roo's protocol constraint)
 - **No interactive input**: Tools can't prompt the user mid-execution
 - **Cache invalidation**: Tool updates may require reloading the window

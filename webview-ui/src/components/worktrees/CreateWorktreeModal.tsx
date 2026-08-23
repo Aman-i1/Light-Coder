@@ -159,7 +159,7 @@ export const CreateWorktreeModal = ({
 							<Info />
 							<span className="text-vscode-foreground">
 								<span className="font-medium">{t("worktrees:noIncludeFileWarning")}</span>
-								{" — "}
+								{" - "}
 								<span className="text-vscode-descriptionForeground">
 									{t("worktrees:noIncludeFileHint")}
 								</span>

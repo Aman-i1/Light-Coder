@@ -8,7 +8,7 @@ export const anthropicDefaultModelId: AnthropicModelId = "claude-opus-5"
 
 /**
  * Pseudo-model id that reveals a manual model-id input in the settings UI.
- * It is deliberately *not* a key of `anthropicModels` — it is injected into the
+ * It is deliberately *not* a key of `anthropicModels` - it is injected into the
  * model picker at render time, the same way Bedrock injects `custom-arn`.
  */
 export const ANTHROPIC_CUSTOM_MODEL_ID = "custom-model"
@@ -23,7 +23,7 @@ export const ANTHROPIC_EFFORT_VALUES = ["low", "medium", "high", "xhigh", "max"]
 /**
  * Baseline capabilities assumed for a manually entered model id (custom base
  * URL / proxy). Prices are 0 because we cannot know a third-party endpoint's
- * rates — reporting $0.00 is honest, a fabricated number is not. Every field
+ * rates - reporting $0.00 is honest, a fabricated number is not. Every field
  * is overridable via `anthropicCustomModelInfo` in the settings UI.
  */
 export const anthropicCustomModelInfoDefaults = {
@@ -46,8 +46,8 @@ export const anthropicModels = {
 	// Claude Opus 5 / 4.8 / 4.7, Sonnet 5 and Fable 5 use *adaptive* thinking:
 	// `budget_tokens` and the sampling parameters (temperature/top_p/top_k) are
 	// rejected with a 400. Depth is controlled by `output_config.effort`.
-	// They are natively 1M context — no `context-1m-2025-08-07` beta header and
-	// no long-context price premium — hence no `tiers` entry.
+	// They are natively 1M context - no `context-1m-2025-08-07` beta header and
+	// no long-context price premium - hence no `tiers` entry.
 	"claude-opus-5": {
 		maxTokens: 128_000,
 		contextWindow: 1_000_000,
@@ -80,7 +80,7 @@ export const anthropicModels = {
 		reasoningEffort: "high",
 		requiredReasoningEffort: true,
 		description:
-			"Claude Opus 4.8 is the most capable model in the Opus 4 series — highly autonomous, strong on long-horizon agentic work and memory.",
+			"Claude Opus 4.8 is the most capable model in the Opus 4 series - highly autonomous, strong on long-horizon agentic work and memory.",
 	},
 	"claude-opus-4-7": {
 		maxTokens: 128_000,

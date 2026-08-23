@@ -100,7 +100,7 @@
 		},
 		"modelAgnostic": {
 			"title": "Mang theo mô hình của riêng bạn",
-			"description": "Sử dụng khóa nhà cung cấp của riêng bạn hoặc thậm chí chạy suy luận cục bộ — không phụ phí, không khóa, không hạn chế"
+			"description": "Sử dụng khóa nhà cung cấp của riêng bạn hoặc thậm chí chạy suy luận cục bộ - không phụ phí, không khóa, không hạn chế"
 		}
 	},
 	"selectMode": "Chọn chế độ tương tác",

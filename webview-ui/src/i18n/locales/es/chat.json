@@ -100,7 +100,7 @@
 		},
 		"modelAgnostic": {
 			"title": "Trae tu propio modelo",
-			"description": "Usa tu propia clave de proveedor o incluso ejecuta inferencia local — sin sobrecostes, sin ataduras, sin restricciones"
+			"description": "Usa tu propia clave de proveedor o incluso ejecuta inferencia local - sin sobrecostes, sin ataduras, sin restricciones"
 		}
 	},
 	"selectMode": "Seleccionar modo de interacción",

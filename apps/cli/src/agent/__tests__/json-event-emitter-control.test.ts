@@ -137,7 +137,7 @@ describe("JsonEventEmitter control events", () => {
 			const { stdout, lines } = createMockStdout()
 			const emitter = new JsonEventEmitter({ mode: "stream-json", stdout })
 
-			// emitInit requires a client — we call emitControl to test init-like fields instead.
+			// emitInit requires a client - we call emitControl to test init-like fields instead.
 			// emitInit is called internally by attach(), so we test the init fields via options.
 			// Instead, directly verify the constructor defaults by emitting a control event
 			// and checking that the emitter was created with correct defaults.

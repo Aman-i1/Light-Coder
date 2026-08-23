@@ -37,7 +37,7 @@
 	"create": "Crea",
 	"creating": "S'està creant...",
 	"copyingFiles": "S'estan copiant fitxers...",
-	"copyingProgress": "{{item}} — {{copied}} copiat",
+	"copyingProgress": "{{item}} - {{copied}} copiat",
 	"cancel": "Cancel·la",
 	"deleteWorktree": "Suprimeix worktree",
 	"deleteWarning": "Aquesta acció no es pot desfer. S'eliminarà:",

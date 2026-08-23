@@ -477,7 +477,7 @@ describe("AnthropicHandler", () => {
 			const handler = new AnthropicHandler({ apiKey: "test-api-key", apiModelId: "claude-opus-5" })
 			const model = handler.getModel()
 			expect(model.id).toBe("claude-opus-5")
-			// Natively 1M — no beta flag, no long-context tier pricing.
+			// Natively 1M - no beta flag, no long-context tier pricing.
 			expect(model.info.contextWindow).toBe(1_000_000)
 			expect(model.info.tiers).toBeUndefined()
 			expect(model.info.supportsReasoningBudget).toBeUndefined()

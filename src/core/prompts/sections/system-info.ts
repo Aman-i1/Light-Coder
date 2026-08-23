@@ -34,8 +34,8 @@ The Current Workspace Directory is the active VS Code project directory, and is 
 /**
  * Describe the model handling this request and what it can actually do here.
  *
- * Everything is read from live state — the resolved `ModelInfo`, the active API
- * profile and the MCP hub — so it cannot go stale as models change. Lines whose
+ * Everything is read from live state - the resolved `ModelInfo`, the active API
+ * profile and the MCP hub - so it cannot go stale as models change. Lines whose
  * data is unavailable are omitted rather than printed as "unknown", because a
  * missing line is honest whereas a wrong one changes how the model behaves.
  */

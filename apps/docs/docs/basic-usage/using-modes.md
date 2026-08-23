@@ -16,9 +16,9 @@ keywords:
 Modes in Roo Code are specialized personas that tailor the assistant's behavior to your current task. Each mode offers different capabilities, expertise, and access levels to help you accomplish specific goals.
 
 :::info Sticky Models & Mode Persistence
-Each mode remembers your last-used model. When switching modes, Roo automatically selects that model—no manual selection needed. Assign different models to different modes (e.g., Gemini 2.5 Preview for `🏗️ Architect` mode, Claude Sonnet 3.7 for `💻 Code` mode) and Roo will switch models automatically when you change modes.
+Each mode remembers your last-used model. When switching modes, Roo automatically selects that model-no manual selection needed. Assign different models to different modes (e.g., Gemini 2.5 Preview for `🏗️ Architect` mode, Claude Sonnet 3.7 for `💻 Code` mode) and Roo will switch models automatically when you change modes.
 
-Additionally, your selected mode persists between sessions—Roo remembers which mode you were using when you return.
+Additionally, your selected mode persists between sessions-Roo remembers which mode you were using when you return.
 :::
 
 ---
@@ -68,7 +68,7 @@ Four ways to switch modes:
 | **Description**      | A skilled software engineer with expertise in programming languages, design patterns, and best practices |
 | **Tool Access**      | Full access to all tool groups: `read`, `edit`, `command`, `mcp`                                         |
 | **Ideal For**        | Writing code, implementing features, debugging, and general development                                  |
-| **Special Features** | No tool restrictions—full flexibility for all coding tasks                                               |
+| **Special Features** | No tool restrictions-full flexibility for all coding tasks                                               |
 
 ### Ask Mode
 

@@ -14,10 +14,10 @@ import * as path from "path"
  * Settings `manage_config` is allowed to read and write.
  *
  * Deliberately excludes:
- * - every credential field (`apiKey`, `anthropicHeaders`, tokens, …) — those live
+ * - every credential field (`apiKey`, `anthropicHeaders`, tokens, …) - those live
  *   in provider profiles and are never reachable here;
  * - `autoApprovalEnabled` and every `alwaysAllow*` key, including
- *   `alwaysAllowConfigChanges` — the model must not be able to widen its own
+ *   `alwaysAllowConfigChanges` - the model must not be able to widen its own
  *   permissions or make its approval gate permanent.
  */
 export const SETTING_SAFELIST = [
@@ -308,7 +308,7 @@ export class ManageConfigTool extends BaseTool<"manage_config"> {
 	/** Resolve the settings file an MCP write should target. */
 	private async mcpConfigPath(mcpHub: McpHubLike, scope: "global" | "project", cwd: string): Promise<string> {
 		// `McpHub.getProjectMcpPath()` is private and returns null when the file is
-		// absent, so compute the path here — `mcp.add` has to be able to create it.
+		// absent, so compute the path here - `mcp.add` has to be able to create it.
 		return scope === "project"
 			? path.join(getProjectRooDirectoryForCwd(cwd), "mcp.json")
 			: await mcpHub.getMcpSettingsFilePath()
@@ -574,7 +574,7 @@ export class ManageConfigTool extends BaseTool<"manage_config"> {
 		const key = str(params.setting_key)
 
 		if (!key) {
-			// `null` rather than `undefined` so JSON.stringify keeps unset keys — a bare
+			// `null` rather than `undefined` so JSON.stringify keeps unset keys - a bare
 			// `setting.get` is how the model learns the full writable surface.
 			const settings = Object.fromEntries(
 				SETTING_SAFELIST.map((safeKey) => [safeKey, provider.getValue(safeKey) ?? null]),

@@ -100,7 +100,7 @@
 		},
 		"modelAgnostic": {
 			"title": "Przynieś własny model",
-			"description": "Użyj własnego klucza dostawcy lub nawet uruchom lokalne wnioskowanie — bez narzutów, bez blokad, bez ograniczeń"
+			"description": "Użyj własnego klucza dostawcy lub nawet uruchom lokalne wnioskowanie - bez narzutów, bez blokad, bez ograniczeń"
 		}
 	},
 	"selectMode": "Wybierz tryb interakcji",

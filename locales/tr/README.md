@@ -1,72 +1,75 @@
 <p align="center">
-  <a href="https://marketplace.visualstudio.com/items?itemName=RooVeterinaryInc.roo-cline"><img src="https://img.shields.io/badge/VS_Code_Marketplace-007ACC?style=flat&logo=visualstudiocode&logoColor=white" alt="VS Code Marketplace"></a>
-  <a href="https://x.com/roocode"><img src="https://img.shields.io/badge/roocode-000000?style=flat&logo=x&logoColor=white" alt="X"></a>
+  <img src="../../src/assets/icons/icon.png" alt="Light Coder Logo" width="120" height="120" style="border-radius: 24px;" />
 </p>
-# Roo Code
 
-> AI destekli dev ekibin, doğrudan editörünün içinde
+<h1 align="center">Light Coder (Türkçe)</h1>
+
+<p align="center">
+  <strong>VS Code için Otonom Yapay Zeka Kodlama Asistanı - Hızlı, Hassas ve Genişletilebilir.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Aman-i1/Light-Coder/releases"><img src="https://img.shields.io/badge/version-3.54.0-blue.svg?style=flat" alt="Version 3.54.0"></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-green.svg?style=flat" alt="License: Apache-2.0"></a>
+  <a href="https://code.visualstudio.com/"><img src="https://img.shields.io/badge/VS%20Code-1.84.0+-007ACC.svg?style=flat&logo=visualstudiocode&logoColor=white" alt="VS Code"></a>
+</p>
 
 <details>
-  <summary>🌐 Mevcut diller</summary>
+  <summary>🌐 Available languages</summary>
 
-- [English](../../README.md)
-- [Català](../ca/README.md)
-- [Deutsch](../de/README.md)
-- [Español](../es/README.md)
-- [Français](../fr/README.md)
-- [हिंदी](../hi/README.md)
-- [Bahasa Indonesia](../id/README.md)
-- [Italiano](../it/README.md)
-- [日本語](../ja/README.md)
-- [한국어](../ko/README.md)
-- [Nederlands](../nl/README.md)
-- [Polski](../pl/README.md)
-- [Português (BR)](../pt-BR/README.md)
-- [Русский](../ru/README.md)
-- [Türkçe](../tr/README.md)
-- [Tiếng Việt](../vi/README.md)
-- [简体中文](../zh-CN/README.md)
-- [繁體中文](../zh-TW/README.md)
-- ...
-    </details>
-
----
-
-## Roo Code SİZİN İçin Ne Yapabilir?
-
-- Doğal dil açıklamalarından kod üretin
-- Modlarla Uyum Sağlayın: Kod, Mimar, Sor, Hata Ayıkla ve Özel Modlar
-- Mevcut kodu yeniden düzenleyin ve hatalarını ayıklayın
-- Dokümantasyon yazın ve güncelleyin
-- Kod tabanınızla ilgili soruları yanıtlayın
-- Tekrarlayan görevleri otomatikleştirin
-- MCP Sunucularını kullanın
-
-## Modlar
-
-Roo Code, sizin çalışma şeklinize uyum sağlar, tam tersi değil:
-
-- Kod Modu: günlük kodlama, düzenlemeler ve dosya işlemleri
-- Mimar Modu: sistemleri, özellikleri ve geçişleri planlayın
-- Sor Modu: hızlı cevaplar, açıklamalar ve belgeler
-- Hata Ayıklama Modu: sorunları izleyin, günlükler ekleyin, kök nedenleri izole edin
-- Özel Modlar: ekibiniz veya iş akışınız için özel modlar oluşturun
-
-Daha fazla: [Modları kullanma](https://roocodeinc.github.io/Roo-Code/basic-usage/using-modes) • [Özel modlar](https://roocodeinc.github.io/Roo-Code/advanced-usage/custom-modes)
-
-## Kaynaklar
-
-- **[Dokümantasyon](https://roocodeinc.github.io/Roo-Code/):** Roo Code'u yükleme, yapılandırma ve ustalaşma konusundaki resmi kılavuz.
-- **[GitHub Sorunları](https://github.com/RooCodeInc/Roo-Code/issues):** Hataları bildirin ve gelişimi takip edin.
+- [English](https://github.com/Aman-i1/Light-Coder/blob/main/README.md)
+- [Català](https://github.com/Aman-i1/Light-Coder/blob/main/locales/ca/README.md)
+- [Deutsch](https://github.com/Aman-i1/Light-Coder/blob/main/locales/de/README.md)
+- [Español](https://github.com/Aman-i1/Light-Coder/blob/main/locales/es/README.md)
+- [Français](https://github.com/Aman-i1/Light-Coder/blob/main/locales/fr/README.md)
+- [हिंदी](https://github.com/Aman-i1/Light-Coder/blob/main/locales/hi/README.md)
+- [Bahasa Indonesia](https://github.com/Aman-i1/Light-Coder/blob/main/locales/id/README.md)
+- [Italiano](https://github.com/Aman-i1/Light-Coder/blob/main/locales/it/README.md)
+- [日本語](https://github.com/Aman-i1/Light-Coder/blob/main/locales/ja/README.md)
+- [한국어](https://github.com/Aman-i1/Light-Coder/blob/main/locales/ko/README.md)
+- [Nederlands](https://github.com/Aman-i1/Light-Coder/blob/main/locales/nl/README.md)
+- [Polski](https://github.com/Aman-i1/Light-Coder/blob/main/locales/pl/README.md)
+- [Português (BR)](https://github.com/Aman-i1/Light-Coder/blob/main/locales/pt-BR/README.md)
+- [Русский](https://github.com/Aman-i1/Light-Coder/blob/main/locales/ru/README.md)
+- [Türkçe](https://github.com/Aman-i1/Light-Coder/blob/main/locales/tr/README.md)
+- [Tiếng Việt](https://github.com/Aman-i1/Light-Coder/blob/main/locales/vi/README.md)
+- [简体中文](https://github.com/Aman-i1/Light-Coder/blob/main/locales/zh-CN/README.md)
+- [繁體中文](https://github.com/Aman-i1/Light-Coder/blob/main/locales/zh-TW/README.md)
+</details>
 
 ---
 
-## Sorumluluk Reddi Beyanı
+## ⚡ Light Coder Nedir?
 
-**Lütfen dikkat** Roo Code, Inc., Roo Code ile bağlantılı olarak sağlanan veya kullanıma sunulan herhangi bir kod, model veya diğer araçlar, ilgili üçüncü taraf araçları veya ortaya çıkan çıktılarla ilgili olarak **hiçbir** beyanda bulunmaz veya garanti vermez. Bu tür araçların veya çıktıların kullanımıyla ilişkili **tüm riskleri** üstlenirsiniz; bu tür araçlar **"OLDUĞU GİBİ"** ve **"MEVCUT OLDUĞU GİBİ"** esasına göre sağlanır. Bu tür riskler, fikri mülkiyet ihlali, siber güvenlik açıkları veya saldırıları, önyargı, yanlışlıklar, hatalar, kusurlar, virüsler, kesintiler, mal kaybı veya hasarı ve/veya kişisel yaralanmaları içerebilir, ancak bunlarla sınırlı değildir. Bu tür araçların veya çıktıların kullanımından (yasallığı, uygunluğu ve sonuçları dahil ancak bunlarla sınırlı olmamak üzere) yalnızca siz sorumlusunuz.
+Light Coder, Visual Studio Code içine doğrudan entegre edilmiş otonom ve bağlam duyarlı bir yapay zeka kodlama asistanıdır.
+
+- **Multi-Provider AI**: Anthropic Claude, OpenAI, Google Gemini, Bedrock, Vertex, DeepSeek, OpenRouter, Ollama.
+- **Native Tool Calling**: Function calling for files, diffs, terminals, and configuration.
+- **Security & Protected Files**: Automatic protection (🛡️) and secret redaction.
+- **Model Context Protocol (MCP)**: Extensible MCP server integrations in isolated storage.
 
 ---
 
-## Lisans
+## 🎭 Özel Modlar
 
-[Apache 2.0 © 2025 Roo Code, Inc.](../../LICENSE)
+| Mode | Icon | Description |
+|---|:---:|---|
+| **Code** | 💻 | Full coding, file modifications, terminal commands |
+| **Architect** | 🏛️ | Architecture, system designs, specs (.md files) |
+| **Ask** | 💬 | Read-only codebase exploration & questions |
+| **Debug** | 🪲 | Hypothesis-driven error diagnosis and logging |
+| **Custom** | ⚙️ | Tailored modes with custom prompts and permissions |
+
+---
+
+## 🚀 Kurulum
+
+```bash
+code --install-extension bin/light-coder-3.54.0.vsix
+```
+
+---
+
+## 📄 Lisans
+
+[Apache 2.0 License](../../LICENSE)

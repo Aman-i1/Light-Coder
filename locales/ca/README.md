@@ -1,72 +1,75 @@
 <p align="center">
-  <a href="https://marketplace.visualstudio.com/items?itemName=RooVeterinaryInc.roo-cline"><img src="https://img.shields.io/badge/VS_Code_Marketplace-007ACC?style=flat&logo=visualstudiocode&logoColor=white" alt="VS Code Marketplace"></a>
-  <a href="https://x.com/roocode"><img src="https://img.shields.io/badge/roocode-000000?style=flat&logo=x&logoColor=white" alt="X"></a>
+  <img src="../../src/assets/icons/icon.png" alt="Light Coder Logo" width="120" height="120" style="border-radius: 24px;" />
 </p>
-# Roo Code
 
-> El teu equip de desenvolupament impulsat per IA, directament al teu editor
+<h1 align="center">Light Coder (Català)</h1>
+
+<p align="center">
+  <strong>L'Assistent de Programació d'IA Autònom per a VS Code - Ràpid, Precís i Extensible.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Aman-i1/Light-Coder/releases"><img src="https://img.shields.io/badge/version-3.54.0-blue.svg?style=flat" alt="Version 3.54.0"></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-green.svg?style=flat" alt="License: Apache-2.0"></a>
+  <a href="https://code.visualstudio.com/"><img src="https://img.shields.io/badge/VS%20Code-1.84.0+-007ACC.svg?style=flat&logo=visualstudiocode&logoColor=white" alt="VS Code"></a>
+</p>
 
 <details>
-  <summary>🌐 Idiomes disponibles</summary>
+  <summary>🌐 Available languages</summary>
 
-- [English](../../README.md)
-- [Català](../ca/README.md)
-- [Deutsch](../de/README.md)
-- [Español](../es/README.md)
-- [Français](../fr/README.md)
-- [हिंदी](../hi/README.md)
-- [Bahasa Indonesia](../id/README.md)
-- [Italiano](../it/README.md)
-- [日本語](../ja/README.md)
-- [한국어](../ko/README.md)
-- [Nederlands](../nl/README.md)
-- [Polski](../pl/README.md)
-- [Português (BR)](../pt-BR/README.md)
-- [Русский](../ru/README.md)
-- [Türkçe](../tr/README.md)
-- [Tiếng Việt](../vi/README.md)
-- [简体中文](../zh-CN/README.md)
-- [繁體中文](../zh-TW/README.md)
-- ...
-    </details>
-
----
-
-## Què pot fer Roo Code per TU?
-
-- Generar codi a partir de descripcions en llenguatge natural
-- Adaptar-se amb modes: Codi, Arquitecte, Pregunta, Depuració i Modes personalitzats
-- Refactoritzar i depurar codi existent
-- Escriure i actualitzar documentació
-- Respondre preguntes sobre la teva base de codi
-- Automatitzar tasques repetitives
-- Utilitzar servidors MCP
-
-## Modes
-
-Roo Code s'adapta a la teva manera de treballar, no a l'inrevés:
-
-- Mode Codi: codificació diària, edicions i operacions de fitxers
-- Mode Arquitecte: planificar sistemes, especificacions i migracions
-- Mode Pregunta: respostes ràpides, explicacions i documents
-- Mode Depuració: rastrejar problemes, afegir registres, aïllar les causes arrel
-- Modes personalitzats: crea modes especialitzats per al teu equip o flux de treball
-
-Més informació: [Ús de Modes](https://roocodeinc.github.io/Roo-Code/basic-usage/using-modes) • [Modes personalitzats](https://roocodeinc.github.io/Roo-Code/advanced-usage/custom-modes)
-
-## Recursos
-
-- **[Documentació](https://roocodeinc.github.io/Roo-Code/):** La guia oficial per instal·lar, configurar i dominar Roo Code.
-- **[Incidències de GitHub](https://github.com/RooCodeInc/Roo-Code/issues):** Informa d'errors i segueix el desenvolupament.
+- [English](https://github.com/Aman-i1/Light-Coder/blob/main/README.md)
+- [Català](https://github.com/Aman-i1/Light-Coder/blob/main/locales/ca/README.md)
+- [Deutsch](https://github.com/Aman-i1/Light-Coder/blob/main/locales/de/README.md)
+- [Español](https://github.com/Aman-i1/Light-Coder/blob/main/locales/es/README.md)
+- [Français](https://github.com/Aman-i1/Light-Coder/blob/main/locales/fr/README.md)
+- [हिंदी](https://github.com/Aman-i1/Light-Coder/blob/main/locales/hi/README.md)
+- [Bahasa Indonesia](https://github.com/Aman-i1/Light-Coder/blob/main/locales/id/README.md)
+- [Italiano](https://github.com/Aman-i1/Light-Coder/blob/main/locales/it/README.md)
+- [日本語](https://github.com/Aman-i1/Light-Coder/blob/main/locales/ja/README.md)
+- [한국어](https://github.com/Aman-i1/Light-Coder/blob/main/locales/ko/README.md)
+- [Nederlands](https://github.com/Aman-i1/Light-Coder/blob/main/locales/nl/README.md)
+- [Polski](https://github.com/Aman-i1/Light-Coder/blob/main/locales/pl/README.md)
+- [Português (BR)](https://github.com/Aman-i1/Light-Coder/blob/main/locales/pt-BR/README.md)
+- [Русский](https://github.com/Aman-i1/Light-Coder/blob/main/locales/ru/README.md)
+- [Türkçe](https://github.com/Aman-i1/Light-Coder/blob/main/locales/tr/README.md)
+- [Tiếng Việt](https://github.com/Aman-i1/Light-Coder/blob/main/locales/vi/README.md)
+- [简体中文](https://github.com/Aman-i1/Light-Coder/blob/main/locales/zh-CN/README.md)
+- [繁體中文](https://github.com/Aman-i1/Light-Coder/blob/main/locales/zh-TW/README.md)
+</details>
 
 ---
 
-## Avís legal
+## ⚡ Què és Light Coder?
 
-**Tingueu en compte** que Roo Code, Inc **no** fa cap representació ni garantia pel que fa a cap codi, model o altres eines proporcionades o posades a disposició en relació amb Roo Code, qualsevol eina de tercers associada, o qualsevol resultat. Assumiu **tots els riscos** associats amb l'ús d'aquestes eines o resultats; aquestes eines es proporcionen **"TAL QUAL"** i **"SEGONS DISPONIBILITAT"**. Aquests riscos poden incloure, sense limitació, infraccions de propietat intel·lectual, vulnerabilitats o atacs cibernètics, biaix, inexactituds, errors, defectes, virus, temps d'inactivitat, pèrdua o dany de propietat i/o lesions personals. Sou l'únic responsable del vostre ús d'aquestes eines o resultats (incloent, sense limitació, la legalitat, idoneïtat i resultats dels mateixos).
+Light Coder és un assistent de programació d'IA autònom i conscient del context integrat a Visual Studio Code.
+
+- **Multi-Provider AI**: Anthropic Claude, OpenAI, Google Gemini, Bedrock, Vertex, DeepSeek, OpenRouter, Ollama.
+- **Native Tool Calling**: Function calling for files, diffs, terminals, and configuration.
+- **Security & Protected Files**: Automatic protection (🛡️) and secret redaction.
+- **Model Context Protocol (MCP)**: Extensible MCP server integrations in isolated storage.
 
 ---
 
-## Llicència
+## 🎭 Modes Especialitzats
 
-[Apache 2.0 © 2025 Roo Code, Inc.](../../LICENSE)
+| Mode | Icon | Description |
+|---|:---:|---|
+| **Code** | 💻 | Full coding, file modifications, terminal commands |
+| **Architect** | 🏛️ | Architecture, system designs, specs (.md files) |
+| **Ask** | 💬 | Read-only codebase exploration & questions |
+| **Debug** | 🪲 | Hypothesis-driven error diagnosis and logging |
+| **Custom** | ⚙️ | Tailored modes with custom prompts and permissions |
+
+---
+
+## 🚀 Instal·lació
+
+```bash
+code --install-extension bin/light-coder-3.54.0.vsix
+```
+
+---
+
+## 📄 Llicència
+
+[Apache 2.0 License](../../LICENSE)

@@ -29,7 +29,7 @@ const converter = new Convert({
 		14: "var(--vscode-terminal-ansiBrightCyan, #29b8db)",
 		15: "var(--vscode-terminal-ansiBrightWhite, #e5e5e5)",
 	},
-	escapeXML: true, // Prevent XSS — escape HTML entities in the content
+	escapeXML: true, // Prevent XSS - escape HTML entities in the content
 	newline: false, // We handle newlines ourselves via <pre>
 })
 

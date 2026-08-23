@@ -471,7 +471,7 @@ describe("ProviderSettingsManager", () => {
 			)
 
 			// Include a legacy provider-specific field (groqApiKey) that is no
-			// longer in the schema — passthrough() must keep it.
+			// longer in the schema - passthrough() must keep it.
 			const retiredConfig = {
 				apiProvider: "groq",
 				apiKey: "legacy-key",

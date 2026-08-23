@@ -71,7 +71,7 @@ describe("batchConsecutive", () => {
 		expect(result).toHaveLength(5)
 		expect(result[0].text).toBe("BATCH:match-1,match-2,match-3")
 		expect(result[1].text).toBe("other-1")
-		expect(result[2].text).toBe("match-4") // single — not batched
+		expect(result[2].text).toBe("match-4") // single - not batched
 		expect(result[3].text).toBe("other-2")
 		expect(result[4].text).toBe("BATCH:match-5,match-6")
 	})

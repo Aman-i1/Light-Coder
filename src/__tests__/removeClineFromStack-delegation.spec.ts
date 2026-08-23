@@ -88,7 +88,7 @@ describe("ClineProvider.removeClineFromStack() delegation awareness", () => {
 	it("does NOT modify parent metadata when the task has no parentTaskId (non-delegated)", async () => {
 		const { provider, updateTaskHistory, getTaskWithId } = buildMockProvider({
 			childTaskId: "standalone-1",
-			// No parentTaskId — this is a top-level task
+			// No parentTaskId - this is a top-level task
 		})
 
 		await (ClineProvider.prototype as any).removeClineFromStack.call(provider)
@@ -218,7 +218,7 @@ describe("ClineProvider.removeClineFromStack() delegation awareness", () => {
 		// Stack should be empty after pop
 		expect(provider.clineStack).toHaveLength(0)
 
-		// Parent lookup should NOT have been called — repair was skipped entirely
+		// Parent lookup should NOT have been called - repair was skipped entirely
 		expect(getTaskWithId).not.toHaveBeenCalled()
 		expect(updateTaskHistory).not.toHaveBeenCalled()
 	})
@@ -226,7 +226,7 @@ describe("ClineProvider.removeClineFromStack() delegation awareness", () => {
 	it("does NOT reset grandparent during A→B→C nested delegation transition", async () => {
 		// Scenario: A delegated to B, B is now delegating to C.
 		// delegateParentAndOpenChild() pops B via removeClineFromStack({ skipDelegationRepair: true }).
-		// Grandparent A should remain "delegated" — its metadata must not be repaired.
+		// Grandparent A should remain "delegated" - its metadata must not be repaired.
 		const grandparentHistory = {
 			id: "task-A",
 			task: "Grandparent task",

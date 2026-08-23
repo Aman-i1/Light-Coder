@@ -33,10 +33,10 @@ The tool accepts parameters in two formats:
 ### Standard Format (Single File)
 
 - `path` (required): The path of the file to read relative to the current working directory
-- `mode` (optional): Reading mode — `"slice"` (default) or `"indentation"`
+- `mode` (optional): Reading mode - `"slice"` (default) or `"indentation"`
 - `offset` (optional): 1-based line offset to start reading from (slice mode only, default: `1`)
 - `limit` (optional): Maximum number of lines to return (slice mode only, default: `2000`)
-- `indentation` (optional): Indentation-mode options — only used when `mode="indentation"`:
+- `indentation` (optional): Indentation-mode options - only used when `mode="indentation"`:
     - `anchor_line` (required): 1-based line number to anchor the extraction. The tool extracts the complete semantic code block (function, class, method) containing this line.
     - `max_levels` (optional): Maximum indentation levels to include above the anchor.
     - `include_siblings` (optional): Whether to include sibling blocks at the same indentation level.
@@ -179,7 +179,7 @@ The tool uses a clear decision hierarchy to determine how to read a file:
     - Applies only when all of the following are true:
         - No `offset`/`limit` range is specified (slice mode) and no `anchor_line` is provided (indentation mode).
         - The file is identified as a text‑based file (not binary like PDF/DOCX/XLSX/IPYNB).
-        - The file's total line count exceeds the `maxReadFileLine` setting (configurable; UI default may be 500; backend uses `-1`—no line limit—when unset).
+        - The file's total line count exceeds the `maxReadFileLine` setting (configurable; UI default may be 500; backend uses `-1`-no line limit-when unset).
     - When automatic truncation occurs:
         - The tool reads only the first `maxReadFileLine` lines.
         - It appends a notice like: `Showing only X of Y total lines. Use line_range if you need to read more lines.`

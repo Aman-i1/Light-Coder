@@ -67,7 +67,7 @@ describe("CheckpointSaved popover visibility", () => {
 			expect(getMenu().className).not.toContain("hidden")
 		})
 
-		// Close via captured handler — menu remains visible briefly, then hides
+		// Close via captured handler - menu remains visible briefly, then hides
 		lastOnOpenChange?.(false)
 
 		await waitFor(() => {

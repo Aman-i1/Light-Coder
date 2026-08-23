@@ -100,7 +100,7 @@
 		},
 		"modelAgnostic": {
 			"title": "Porta il tuo modello",
-			"description": "Usa la tua chiave provider o esegui l'inferenza locale — nessun ricarico, nessun vincolo, nessuna restrizione"
+			"description": "Usa la tua chiave provider o esegui l'inferenza locale - nessun ricarico, nessun vincolo, nessuna restrizione"
 		}
 	},
 	"selectMode": "Seleziona modalità di interazione",

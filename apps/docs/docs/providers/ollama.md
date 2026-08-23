@@ -147,13 +147,13 @@ If no model instance is running, Ollama spins one up on demand. During that cold
 
 2. **Pin the context window (`num_ctx`)**
 
-    - Option A — interactive session, then save:
+    - Option A - interactive session, then save:
         ```bash
         # inside `ollama run &lt;base-model&gt;`
         /set parameter num_ctx 32768
         /save &lt;your_model_name&gt;
         ```
-    - Option B — Modelfile (recommended for reproducibility):
+    - Option B - Modelfile (recommended for reproducibility):
         ```dockerfile
         FROM &lt;base-model&gt;
         PARAMETER num_ctx 32768

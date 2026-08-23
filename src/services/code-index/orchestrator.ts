@@ -294,7 +294,7 @@ export class CodeIndexOrchestrator {
 				this.stateManager.setSystemState("Indexed", t("embeddings:orchestrator.fileWatcherStarted"))
 			}
 		} catch (error: any) {
-			// Handle abort gracefully — not an error, just a user-initiated stop
+			// Handle abort gracefully - not an error, just a user-initiated stop
 			if (error?.name === "AbortError" || signal.aborted) {
 				console.log("[CodeIndexOrchestrator] Indexing aborted by user.")
 				await this.cacheManager.flush()

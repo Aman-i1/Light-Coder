@@ -1,30 +1,30 @@
-# Reapplication Progress — rc6 branch cleanup
+# Reapplication Progress - rc6 branch cleanup
 # Updated: 2026-02-15
 
 ## Completed Batches
 
-### Batch 1 — Clean cherry-picks (PR #11473)
+### Batch 1 - Clean cherry-picks (PR #11473)
 - 22 PRs merged cleanly
 - Status: MERGED to main
 
-### Batch 2 — Minor conflicts (PR #11474)
+### Batch 2 - Minor conflicts (PR #11474)
 - 9 PRs with minor conflicts resolved
 - Status: MERGED to main
 
-### Batch 3 — Skills Infrastructure & Browser Use Removal (4 PRs)
+### Batch 3 - Skills Infrastructure & Browser Use Removal (4 PRs)
 - PR #11102: skill mode dropdown (44 conflicts resolved)
 - PR #11157: improve Skills/Slash Commands UI (6 conflicts resolved)
 - PR #11414: remove built-in skills mechanism (4 conflicts resolved)
 - PR #11392: remove browser use entirely (5 conflicts resolved)
 - Status: ON BRANCH reapply/batch-3-4-5-major-conflicts
 
-### Batch 4 — Provider Removals (2 PRs)
+### Batch 4 - Provider Removals (2 PRs)
 - PR #11253: remove URL context/Grounding checkboxes (4 conflicts resolved)
 - PR #11297: remove 9 low-usage providers + retired UX (14 conflicts resolved)
 - Status: ON BRANCH reapply/batch-3-4-5-major-conflicts
 
-### Batch 5 — Azure Foundry
-- PR #11315 and #11374: EXCLUDED — depends on AI-SDK (@ai-sdk/azure, from "ai")
+### Batch 5 - Azure Foundry
+- PR #11315 and #11374: EXCLUDED - depends on AI-SDK (@ai-sdk/azure, from "ai")
 - These PRs are AI-SDK-entangled and cannot be cherry-picked to the pre-AI-SDK codebase
 - Status: DEFERRED (AI-SDK dependent)
 

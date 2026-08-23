@@ -447,7 +447,7 @@ const CodeBlock = memo(
 					}
 
 					// Outer container scrolling is handled by Virtuoso's followOutput
-					// and ChatView's handleRowHeightChange — no direct DOM manipulation needed.
+					// and ChatView's handleRowHeightChange - no direct DOM manipulation needed.
 
 					// Reset the flag
 					shouldScrollAfterHighlightRef.current = false

@@ -38,7 +38,7 @@ describe("getCommandDecision", () => {
 	})
 })
 
-describe("containsDangerousSubstitution — node -e one-liner false positive regression", () => {
+describe("containsDangerousSubstitution - node -e one-liner false positive regression", () => {
 	const nodeOneLiner = `node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('prd.json','utf8'));const allowed=new Set(['pending','in-progress','complete','blocked']);const bad=(p.items||[]).filter(i=>!allowed.has(i.status));console.log('meta.status',p.meta?.status);console.log('workstreams', (p.workstreams||[]).length);console.log('items', (p.items||[]).length);console.log('statusCounts', (p.items||[]).reduce((a,i)=>(a[i.status]=(a[i.status]||0)+1,a),{}));console.log('invalidStatuses', bad.length);if(bad.length){console.log(bad.map(i=>i.id+':'+i.status).join('\\\\n'));process.exit(2);} "`
 
 	it("should NOT flag the complex node -e one-liner as dangerous substitution", () => {
@@ -46,7 +46,7 @@ describe("containsDangerousSubstitution — node -e one-liner false positive reg
 	})
 })
 
-describe("containsDangerousSubstitution — arrow function patterns (should NOT be flagged)", () => {
+describe("containsDangerousSubstitution - arrow function patterns (should NOT be flagged)", () => {
 	it("should return false for node -e with simple arrow function", () => {
 		expect(containsDangerousSubstitution(`node -e "const a=(b)=>b"`)).toBe(false)
 	})
@@ -60,7 +60,7 @@ describe("containsDangerousSubstitution — arrow function patterns (should NOT 
 	})
 })
 
-describe("containsDangerousSubstitution — true positives still caught", () => {
+describe("containsDangerousSubstitution - true positives still caught", () => {
 	it("should flag dangerous parameter expansion ${var@P}", () => {
 		expect(containsDangerousSubstitution('echo "${var@P}"')).toBe(true)
 	})
@@ -82,7 +82,7 @@ describe("containsDangerousSubstitution — true positives still caught", () => 
 	})
 })
 
-describe("getCommandDecision — integration with dangerous substitution checks", () => {
+describe("getCommandDecision - integration with dangerous substitution checks", () => {
 	const allowedCommands = ["node", "echo"]
 
 	it("should auto-approve the complex node -e one-liner when node is allowed", () => {

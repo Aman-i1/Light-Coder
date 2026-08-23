@@ -11,7 +11,7 @@ keywords:
 
 # Background Editing
 
-Work without interruption while Roo Code edits files in the background—no more losing focus from automatic diff views.
+Work without interruption while Roo Code edits files in the background-no more losing focus from automatic diff views.
 
 :::warning Experimental Feature
 This is an experimental feature that changes how file edits are displayed. While it can significantly improve workflow, you'll need to manually review changes through source control or file history.

@@ -482,7 +482,7 @@ describe("useSelectedModel", () => {
 			expect(result.current.info?.contextWindow).toBe(200_000)
 			expect(result.current.info?.maxTokens).toBe(64_000)
 			expect(result.current.info?.supportsAdaptiveThinking).toBe(true)
-			// $0.00 rather than a fabricated rate — the endpoint's pricing is unknown.
+			// $0.00 rather than a fabricated rate - the endpoint's pricing is unknown.
 			expect(result.current.info?.inputPrice).toBe(0)
 			expect(result.current.info?.outputPrice).toBe(0)
 		})

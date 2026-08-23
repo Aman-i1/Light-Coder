@@ -355,7 +355,7 @@ export class ProviderSettingsManager {
 
 				// For active providers, filter out settings from other providers.
 				// For retired providers, preserve full profile fields (including legacy
-				// provider-specific keys) to avoid data loss — passthrough() keeps
+				// provider-specific keys) to avoid data loss - passthrough() keeps
 				// unknown keys that strict parse() would strip.
 				const filteredConfig =
 					typeof config.apiProvider === "string" && isRetiredProvider(config.apiProvider)

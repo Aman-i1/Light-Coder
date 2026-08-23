@@ -316,7 +316,7 @@
 		},
 		"configChanges": {
 			"label": "Configuration",
-			"description": "Allow Light Coder to change its own configuration without asking each time — adding, fixing or removing MCP servers, creating skills, and adjusting a limited set of settings. Credentials and auto-approve settings are never reachable."
+			"description": "Allow Light Coder to change its own configuration without asking each time - adding, fixing or removing MCP servers, creating skills, and adjusting a limited set of settings. Credentials and auto-approve settings are never reachable."
 		},
 		"execute": {
 			"label": "Execute",

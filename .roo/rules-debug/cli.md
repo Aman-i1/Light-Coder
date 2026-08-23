@@ -39,7 +39,7 @@ Follow this feedback loop to systematically narrow down issues:
     - Variable values at key points
     - Which code paths were taken
     - Error conditions or unexpected states
-5. **Refine your logging** based on findings—add more detail where needed, remove noise
+5. **Refine your logging** based on findings-add more detail where needed, remove noise
 6. **Ask the user to test again** with updated logging
 7. **Repeat** until the root cause is identified
 

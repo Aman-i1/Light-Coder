@@ -282,8 +282,8 @@ export const vertexModels = {
 	// Claude Opus 5 / 4.8 and Sonnet 5 use adaptive thinking: a manual
 	// `budget_tokens` allowance and the sampling parameters are rejected, and
 	// depth is set through `output_config.effort` instead. They are natively 1M
-	// context with no long-context price premium, so — unlike the 4.5/4.6/4.7
-	// entries below — they carry no `tiers` and are absent from
+	// context with no long-context price premium, so - unlike the 4.5/4.6/4.7
+	// entries below - they carry no `tiers` and are absent from
 	// `VERTEX_1M_CONTEXT_MODEL_IDS`.
 	"claude-opus-5": {
 		maxTokens: 128_000,

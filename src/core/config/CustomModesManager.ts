@@ -276,8 +276,8 @@ export class CustomModesManager {
 	/**
 	 * Path the "Edit Project Modes" action should open.
 	 *
-	 * Returns the modes file the workspace already has — including Roo Code's
-	 * `.roomodes` — so editing an existing configuration never silently creates a
+	 * Returns the modes file the workspace already has - including Roo Code's
+	 * `.roomodes` - so editing an existing configuration never silently creates a
 	 * second file that shadows it. When the workspace has neither, the Light Coder
 	 * name is returned for the caller to create.
 	 */

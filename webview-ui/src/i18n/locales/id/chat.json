@@ -130,7 +130,7 @@
 		},
 		"modelAgnostic": {
 			"title": "Bawa model Anda sendiri",
-			"description": "Gunakan kunci penyedia Anda sendiri atau bahkan jalankan inferensi lokal — tanpa markup, tanpa lock-in, tanpa batasan"
+			"description": "Gunakan kunci penyedia Anda sendiri atau bahkan jalankan inferensi lokal - tanpa markup, tanpa lock-in, tanpa batasan"
 		}
 	},
 	"selectMode": "Pilih mode untuk interaksi",

@@ -765,7 +765,7 @@ describe("reasoning.ts", () => {
 			}
 
 			const result = getGeminiReasoning(options)
-			// "none" is not a valid GeminiThinkingLevel, so no fallback — returns undefined
+			// "none" is not a valid GeminiThinkingLevel, so no fallback - returns undefined
 			expect(result).toBeUndefined()
 		})
 

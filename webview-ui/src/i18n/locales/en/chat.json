@@ -127,7 +127,7 @@
 		},
 		"modelAgnostic": {
 			"title": "Bring your own model, no markup or lock-in",
-			"description": "Use your own provider key or even run local inference — Light Coder doesn't charge for it"
+			"description": "Use your own provider key or even run local inference - Light Coder doesn't charge for it"
 		}
 	},
 	"selectMode": "Select mode for interaction",
@@ -356,11 +356,11 @@
 		"intro": "Light Coder is an independent AI coding agent for VS Code, built on the open-source <rooCodeLink>Roo Code</rooCodeLink> project.",
 		"whatsNew": "What's new in this release:",
 		"features": {
-			"effort": "Reasoning effort in the chat box — switch a model between low, medium, high, xhigh and max without opening Settings.",
-			"chatUi": "Claude Code-style transcript — tool calls render as compact one-line entries with their results underneath.",
-			"selfConfig": "Light Coder can configure itself — add and repair MCP servers, write new skills, and adjust safe settings. Off by default; turn on \"Configuration changes\" under Auto-Approve to allow it.",
-			"capabilities": "Capability awareness — the model is told its own context window, output limit, image and reasoning support, and which MCP servers are connected.",
-			"localModels": "Local model presets — one click for llama.cpp, vLLM and Jan, alongside the existing Ollama and LM Studio support."
+			"effort": "Reasoning effort in the chat box - switch a model between low, medium, high, xhigh and max without opening Settings.",
+			"chatUi": "Claude Code-style transcript - tool calls render as compact one-line entries with their results underneath.",
+			"selfConfig": "Light Coder can configure itself - add and repair MCP servers, write new skills, and adjust safe settings. Off by default; turn on \"Configuration changes\" under Auto-Approve to allow it.",
+			"capabilities": "Capability awareness - the model is told its own context window, output limit, image and reasoning support, and which MCP servers are connected.",
+			"localModels": "Local model presets - one click for llama.cpp, vLLM and Jan, alongside the existing Ollama and LM Studio support."
 		},
 		"signoff": "Happy coding!"
 	},

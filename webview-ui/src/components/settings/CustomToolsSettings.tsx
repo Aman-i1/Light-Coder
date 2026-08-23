@@ -165,7 +165,7 @@ export const CustomToolsSettings = ({ enabled, onChange }: CustomToolsSettingsPr
 													)}
 													{param.description && (
 														<span className="text-vscode-descriptionForeground">
-															— {param.description}
+															- {param.description}
 														</span>
 													)}
 												</div>

@@ -43,7 +43,7 @@ export const OPEN_ROUTER_PROMPT_CACHING_MODELS = new Set([
 	"anthropic/claude-opus-4.1",
 	"anthropic/claude-opus-4.5",
 	"anthropic/claude-opus-4.6",
-	// Adaptive-thinking models: prompt caching yes, `budget_tokens` no — these are
+	// Adaptive-thinking models: prompt caching yes, `budget_tokens` no - these are
 	// deliberately absent from `OPEN_ROUTER_REASONING_BUDGET_MODELS` below.
 	"anthropic/claude-opus-4.7",
 	"anthropic/claude-opus-4.8",

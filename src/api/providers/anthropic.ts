@@ -95,7 +95,7 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 
 		// Reasoning depth for adaptive thinking rides on `output_config.effort`.
 		// `reasoningEffort` may hold a value carried over from another provider's
-		// settings ("none"/"minimal"), which Anthropic rejects — validate it the
+		// settings ("none"/"minimal"), which Anthropic rejects - validate it the
 		// same way `getGeminiReasoning` validates against the capability list.
 		const outputConfig =
 			info.supportsAdaptiveThinking &&

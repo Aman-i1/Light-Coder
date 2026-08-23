@@ -100,7 +100,7 @@
 		},
 		"modelAgnostic": {
 			"title": "Porta el teu propi model",
-			"description": "Fes servir la teva pròpia clau de proveïdor o fins i tot executa inferència local — sense sobrepreus, sense bloquejos, sense restriccions"
+			"description": "Fes servir la teva pròpia clau de proveïdor o fins i tot executa inferència local - sense sobrepreus, sense bloquejos, sense restriccions"
 		}
 	},
 	"selectMode": "Selecciona el mode d'interacció",

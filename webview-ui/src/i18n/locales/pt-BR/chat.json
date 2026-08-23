@@ -100,7 +100,7 @@
 		},
 		"modelAgnostic": {
 			"title": "Traga seu próprio modelo",
-			"description": "Use sua própria chave de provedor ou até mesmo execute inferência local — sem acréscimos, sem aprisionamento, sem restrições"
+			"description": "Use sua própria chave de provedor ou até mesmo execute inferência local - sem acréscimos, sem aprisionamento, sem restrições"
 		}
 	},
 	"selectMode": "Selecionar modo de interação",

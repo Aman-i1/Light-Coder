@@ -48,7 +48,7 @@ export const generateSystemPrompt = async (provider: ClineProvider, message: Web
 	const systemPrompt = await SYSTEM_PROMPT(
 		provider.context,
 		cwd,
-		false, // supportsComputerUse — browser removed
+		false, // supportsComputerUse - browser removed
 		mcpEnabled ? provider.getMcpHub() : undefined,
 		diffStrategy,
 		mode,

@@ -11,7 +11,7 @@ keywords:
 
 # Skills
 
-Skills package task-specific instructions that Roo loads on-demand when your request matches the skill's purpose. Unlike custom instructions that apply to everything, skills activate only when needed—making Roo more effective at specialized tasks without cluttering the base prompt.
+Skills package task-specific instructions that Roo loads on-demand when your request matches the skill's purpose. Unlike custom instructions that apply to everything, skills activate only when needed-making Roo more effective at specialized tasks without cluttering the base prompt.
 
 ---
 
@@ -36,13 +36,13 @@ You can't package bundled assets (scripts, templates, references) with custom in
 
 Skills use **progressive disclosure** to efficiently load content only when needed:
 
-**Level 1: Discovery** - Roo reads each `SKILL.md` file and parses its frontmatter to extract `name` and `description`. Only this metadata is stored for matching—the full content isn't held in memory until needed.
+**Level 1: Discovery** - Roo reads each `SKILL.md` file and parses its frontmatter to extract `name` and `description`. Only this metadata is stored for matching-the full content isn't held in memory until needed.
 
 **Level 2: Instructions** - When your request matches a skill's description, Roo uses [`read_file`](/advanced-usage/available-tools/read-file) to load the full SKILL.md instructions into context.
 
-**Level 3: Resources** - The prompt tells Roo it may access bundled files (scripts, templates, references) alongside the skill. There's no separate resource manifest—Roo discovers these files on-demand when the instructions reference them.
+**Level 3: Resources** - The prompt tells Roo it may access bundled files (scripts, templates, references) alongside the skill. There's no separate resource manifest-Roo discovers these files on-demand when the instructions reference them.
 
-This architecture means skills remain dormant until activated—they don't bloat your base prompt. You can install many skills, and Roo loads only what's relevant for each task.
+This architecture means skills remain dormant until activated-they don't bloat your base prompt. You can install many skills, and Roo loads only what's relevant for each task.
 
 ---
 
@@ -52,10 +52,10 @@ This architecture means skills remain dormant until activated—they don't bloat
 
 **Global skills** (available in all projects):
 ```bash
-# Linux/macOS — Roo-specific (higher priority)
+# Linux/macOS - Roo-specific (higher priority)
 ~/.roo/skills/{skill-name}/SKILL.md
 
-# Linux/macOS — cross-agent (shared with other agent tools)
+# Linux/macOS - cross-agent (shared with other agent tools)
 ~/.agents/skills/{skill-name}/SKILL.md
 
 # Windows
@@ -117,7 +117,7 @@ When the user requests PDF processing:
 - No leading/trailing hyphens, no consecutive hyphens (e.g., `my--skill` is invalid)
 - Both `name` and `description` are required
 - Descriptions must be 1–1024 characters (trimmed)
-- The description tells Roo when to use this skill—be specific
+- The description tells Roo when to use this skill-be specific
 
 #### 4. Test the skill
 
@@ -188,14 +188,14 @@ Create skills that only activate in specific modes:
 
 When skills with the same name exist in multiple locations, this priority applies (highest to lowest). `.roo/` paths always take precedence over `.agents/` paths at the same project level:
 
-1. **Project `.roo` mode-specific** (`.roo/skills-code/my-skill/`) — highest priority
+1. **Project `.roo` mode-specific** (`.roo/skills-code/my-skill/`) - highest priority
 2. **Project `.roo` generic** (`.roo/skills/my-skill/`)
 3. **Project `.agents` mode-specific** (`.agents/skills-code/my-skill/`)
 4. **Project `.agents` generic** (`.agents/skills/my-skill/`)
 5. **Global `.roo` mode-specific** (`~/.roo/skills-code/my-skill/`)
 6. **Global `.roo` generic** (`~/.roo/skills/my-skill/`)
 7. **Global `.agents` mode-specific** (`~/.agents/skills-code/my-skill/`)
-8. **Global `.agents` generic** (`~/.agents/skills/my-skill/`) — lowest priority
+8. **Global `.agents` generic** (`~/.agents/skills/my-skill/`) - lowest priority
 
 A **project** skill always overrides a **global** skill of the same name. Within the same project level, `.roo/` overrides `.agents/`.
 
@@ -213,7 +213,7 @@ Roo automatically discovers skills:
 - **During development**: File watchers detect changes to SKILL.md files
 - **Mode filtering**: Only skills relevant to the current mode are available
 
-You don't need to register or configure skills—just create the directory structure.
+You don't need to register or configure skills-just create the directory structure.
 
 #### Symlink support
 
@@ -224,7 +224,7 @@ Skills support symbolic links for sharing skill libraries across projects:
 ln -s /shared/company-skills ~/.roo/skills/company-standards
 ```
 
-The skill name comes from the symlink name (or directory name if not symlinked). The frontmatter `name` field must match this name exactly—you can't create aliases with different names pointing to the same skill.
+The skill name comes from the symlink name (or directory name if not symlinked). The frontmatter `name` field must match this name exactly-you can't create aliases with different names pointing to the same skill.
 
 ---
 
@@ -282,7 +282,7 @@ The skill name comes from the symlink name (or directory name if not symlinked).
 **Prevention**:
 - Make descriptions distinct and specific
 - Use mode-specific directories to separate concerns
-- Rely on override priority—project skills override global
+- Rely on override priority-project skills override global
 
 #### Can't share skills with team
 
@@ -313,7 +313,7 @@ The skill name comes from the symlink name (or directory name if not symlinked).
 
 ## Skill Specification
 
-Roo Code skills follow the [Agent Skills](https://agentskills.io/) format for skill packaging and metadata. Skills are **instruction packages with optional bundled files**—they don't register new executable tools.
+Roo Code skills follow the [Agent Skills](https://agentskills.io/) format for skill packaging and metadata. Skills are **instruction packages with optional bundled files**-they don't register new executable tools.
 
 **Required conventions:**
 - The frontmatter `name` must exactly match the directory (or symlink) name

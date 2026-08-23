@@ -43,7 +43,7 @@ export async function* processResponsesApiStream(
 			continue
 		}
 
-		// Output item events — handle completed function calls and fallback text
+		// Output item events - handle completed function calls and fallback text
 		if (event?.type === "response.output_item.done") {
 			const item = event?.item
 			if (item?.type === "function_call" || item?.type === "tool_call") {
@@ -88,7 +88,7 @@ export async function* processResponsesApiStream(
 			continue
 		}
 
-		// Completion events — extract usage
+		// Completion events - extract usage
 		if (event?.type === "response.completed" || event?.type === "response.done") {
 			const usage = event?.response?.usage || event?.usage
 			const usageData = normalizeUsage(usage)

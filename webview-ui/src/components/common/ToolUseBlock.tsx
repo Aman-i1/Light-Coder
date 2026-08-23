@@ -8,7 +8,7 @@ export const TOOL_HEADER_CLASS = "chat-tool-header"
 
 /**
  * A tool result / detail row. Renders flat, with a `⎿` gutter glyph, directly
- * under the tool header it belongs to — no card, no border box.
+ * under the tool header it belongs to - no card, no border box.
  */
 export const ToolUseBlock = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
 	<div className={cn("chat-tool-result overflow-hidden cursor-pointer", className)} {...props} />

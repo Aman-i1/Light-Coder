@@ -100,7 +100,7 @@
 		},
 		"modelAgnostic": {
 			"title": "Breng je eigen model mee",
-			"description": "Gebruik je eigen providersleutel of voer zelfs lokale inferentie uit — geen opslag, geen lock-in, geen beperkingen"
+			"description": "Gebruik je eigen providersleutel of voer zelfs lokale inferentie uit - geen opslag, geen lock-in, geen beperkingen"
 		}
 	},
 	"selectMode": "Selecteer modus voor interactie",

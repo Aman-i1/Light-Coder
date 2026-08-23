@@ -11,7 +11,7 @@ Typical repair loop for a broken MCP server:
 4. "mcp.restart" and then "mcp.diagnose" again to confirm it connected.
 
 Rules:
-- Every change requires the user's approval unless they have turned on "Configuration changes" under Auto-Approve. Do not assume a change succeeded — read the result.
+- Every change requires the user's approval unless they have turned on "Configuration changes" under Auto-Approve. Do not assume a change succeeded - read the result.
 - Secrets are not reachable through this tool. It will refuse to read or write API keys, tokens, headers or any credential field. If a server needs a secret, ask the user for it with ask_followup_question and pass it in the same turn.
 - Only the settings listed by "setting.get" without a key can be changed. Anything else is refused.`
 

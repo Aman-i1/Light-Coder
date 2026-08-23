@@ -76,7 +76,7 @@ export const LOCAL_PROVIDER_VALUES: ProviderName[] = ["ollama", "lmstudio", "vsc
 /**
  * One-click starting points for OpenAI-compatible servers that run locally.
  *
- * These are not providers of their own — picking one selects the OpenAI Compatible
+ * These are not providers of their own - picking one selects the OpenAI Compatible
  * provider and prefills its base URL, leaving the model id for the user to enter.
  */
 export const LOCAL_PRESETS = [

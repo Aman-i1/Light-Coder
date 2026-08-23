@@ -4,7 +4,7 @@ import type { DisplayHistoryItem, SubtaskTreeNode, TaskGroup, GroupedTasksResult
 
 /**
  * Recursively builds a subtask tree node for the given task.
- * Pure function — exported for independent testing.
+ * Pure function - exported for independent testing.
  *
  * @param task - The task to build a tree node for
  * @param childrenMap - Map of parentId → direct children
