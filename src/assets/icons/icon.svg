@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="currentColor">
+  <!-- Left Code Chevron -->
+  <path d="M28 26 L12 48 L28 70 L34 70 L18 48 L34 26 Z" />
+  <!-- Right Code Chevron -->
+  <path d="M68 26 L84 48 L68 70 L62 70 L78 48 L62 26 Z" />
+  <!-- Central Light Beam -->
+  <path d="M55 12 L30 50 L48 50 L41 84 L66 44 L48 44 L57 12 Z" />
+</svg>

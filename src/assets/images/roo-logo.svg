@@ -1,0 +1,10 @@
+<svg width="240" height="64" viewBox="0 0 240 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Symbol: Left Chevron -->
+  <path d="M22 18 L10 32 L22 46 L27 46 L15 32 L27 18 Z" fill="currentColor"/>
+  <!-- Symbol: Right Chevron -->
+  <path d="M52 18 L64 32 L52 46 L47 46 L59 32 L47 18 Z" fill="currentColor"/>
+  <!-- Symbol: Light Bolt -->
+  <path d="M42 8 L24 34 L37 34 L32 56 L50 30 L37 30 L44 8 Z" fill="currentColor"/>
+  <!-- Wordmark: LIGHT CODER -->
+  <text x="76" y="38" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="800" font-size="22" letter-spacing="1.5" fill="currentColor">LIGHT CODER</text>
+</svg>
