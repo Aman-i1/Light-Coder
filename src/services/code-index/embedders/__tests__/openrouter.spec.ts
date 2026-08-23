@@ -3,9 +3,21 @@ import { describe, it, expect, beforeEach, vi } from "vitest"
 import { OpenAI } from "openai"
 import { OpenRouterEmbedder, OPENROUTER_DEFAULT_PROVIDER_NAME } from "../openrouter"
 import { getModelDimension, getDefaultModelId } from "../../../../shared/embeddingModels"
+import { clearAllMocks, restoreGlobals } from "../../../../test-utils/reset"
+import { providerIdentifiers } from "@roo-code/types/provider-identifiers"
 
 // Mock the OpenAI SDK
 vi.mock("openai")
+
+// Mock TelemetryService
+vi.mock("@roo-code/telemetry", () => ({
+	TelemetryService: {
+		instance: {
+			captureEvent: vi.fn(),
+		},
+	},
+	TelemetryEventName: {},
+}))
 
 // Mock i18n
 vi.mock("../../../../i18n", () => ({
@@ -32,9 +44,9 @@ describe("OpenRouterEmbedder", () => {
 	let mockOpenAIInstance: any
 
 	beforeEach(() => {
-		vi.clearAllMocks()
-		vi.spyOn(console, "warn").mockImplementation(() => {})
-		vi.spyOn(console, "error").mockImplementation(() => {})
+		clearAllMocks()
+		vi.spyOn(console, "warn").mockImplementation(function () {})
+		vi.spyOn(console, "error").mockImplementation(function () {})
 
 		// Setup mock OpenAI instance
 		mockEmbeddingsCreate = vi.fn()
@@ -44,11 +56,13 @@ describe("OpenRouterEmbedder", () => {
 			},
 		}
 
-		MockedOpenAI.mockImplementation(() => mockOpenAIInstance)
+		MockedOpenAI.mockImplementation(function () {
+			return mockOpenAIInstance
+		})
 	})
 
 	afterEach(() => {
-		vi.restoreAllMocks()
+		restoreGlobals()
 	})
 
 	describe("constructor", () => {
@@ -80,8 +94,8 @@ describe("OpenRouterEmbedder", () => {
 				baseURL: "https://openrouter.ai/api/v1",
 				apiKey: mockApiKey,
 				defaultHeaders: {
-					"HTTP-Referer": "https://github.com/RooCodeInc/Roo-Code",
-					"X-Title": "Roo Code",
+					"HTTP-Referer": "https://github.com/Zoo-Code-Org/Zoo-Code",
+					"X-Title": "Zoo Code",
 				},
 			})
 		})
@@ -327,7 +341,7 @@ describe("OpenRouterEmbedder", () => {
 		})
 
 		it("should validate configuration with specificProvider", async () => {
-			const specificProvider = "openai"
+			const specificProvider = providerIdentifiers.openai
 			const embedderWithProvider = new OpenRouterEmbedder(mockApiKey, undefined, undefined, specificProvider)
 
 			const testEmbedding = new Float32Array([0.25, 0.5])

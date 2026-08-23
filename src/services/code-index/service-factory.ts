@@ -2,6 +2,8 @@ import * as vscode from "vscode"
 import { Ignore } from "ignore"
 
 import type { EmbedderProvider } from "@roo-code/types"
+import { TelemetryService } from "@roo-code/telemetry"
+import { TelemetryEventName } from "@roo-code/types"
 
 import { t } from "../../i18n"
 
@@ -24,6 +26,7 @@ import { ICodeParser, IEmbedder, IFileWatcher, IVectorStore } from "./interfaces
 import { CodeIndexConfigManager } from "./config-manager"
 import { CacheManager } from "./cache-manager"
 import { BATCH_SEGMENT_THRESHOLD } from "./constants"
+import { providerIdentifiers } from "@roo-code/types/provider-identifiers"
 
 /**
  * Factory class responsible for creating and configuring code indexing service dependencies.
@@ -43,7 +46,17 @@ export class CodeIndexServiceFactory {
 
 		const provider = config.embedderProvider as EmbedderProvider
 
-		if (provider === "openai") {
+		if (provider === "semble") {
+			// Semble is a self-contained search binary that doesn't produce embedding
+			// vectors. The manager branches before reaching this factory (see
+			// _recreateServices). This guard prevents accidental misuse if the factory
+			// is ever called directly with a semble config.
+			throw new Error(
+				"Semble provider handles its own embedding. Do not call createEmbedder() for semble - use SembleProvider instead.",
+			)
+		}
+
+		if (provider === providerIdentifiers.openai) {
 			const apiKey = config.openAiOptions?.openAiNativeApiKey
 
 			if (!apiKey) {
@@ -53,7 +66,7 @@ export class CodeIndexServiceFactory {
 				...config.openAiOptions,
 				openAiEmbeddingModelId: config.modelId,
 			})
-		} else if (provider === "ollama") {
+		} else if (provider === providerIdentifiers.ollama) {
 			if (!config.ollamaOptions?.ollamaBaseUrl) {
 				throw new Error(t("embeddings:serviceFactory.ollamaConfigMissing"))
 			}
@@ -70,28 +83,28 @@ export class CodeIndexServiceFactory {
 				config.openAiCompatibleOptions.apiKey,
 				config.modelId,
 			)
-		} else if (provider === "gemini") {
+		} else if (provider === providerIdentifiers.gemini) {
 			if (!config.geminiOptions?.apiKey) {
 				throw new Error(t("embeddings:serviceFactory.geminiConfigMissing"))
 			}
 			return new GeminiEmbedder(config.geminiOptions.apiKey, config.modelId)
-		} else if (provider === "mistral") {
+		} else if (provider === providerIdentifiers.mistral) {
 			if (!config.mistralOptions?.apiKey) {
 				throw new Error(t("embeddings:serviceFactory.mistralConfigMissing"))
 			}
 			return new MistralEmbedder(config.mistralOptions.apiKey, config.modelId)
-		} else if (provider === "vercel-ai-gateway") {
+		} else if (provider === providerIdentifiers.vercelAiGateway) {
 			if (!config.vercelAiGatewayOptions?.apiKey) {
 				throw new Error(t("embeddings:serviceFactory.vercelAiGatewayConfigMissing"))
 			}
 			return new VercelAiGatewayEmbedder(config.vercelAiGatewayOptions.apiKey, config.modelId)
-		} else if (provider === "bedrock") {
+		} else if (provider === providerIdentifiers.bedrock) {
 			// Only region is required for Bedrock (profile is optional)
 			if (!config.bedrockOptions?.region) {
 				throw new Error(t("embeddings:serviceFactory.bedrockConfigMissing"))
 			}
 			return new BedrockEmbedder(config.bedrockOptions.region, config.bedrockOptions.profile, config.modelId)
-		} else if (provider === "openrouter") {
+		} else if (provider === providerIdentifiers.openrouter) {
 			if (!config.openRouterOptions?.apiKey) {
 				throw new Error(t("embeddings:serviceFactory.openRouterConfigMissing"))
 			}
@@ -117,6 +130,13 @@ export class CodeIndexServiceFactory {
 		try {
 			return await embedder.validateConfiguration()
 		} catch (error) {
+			// Capture telemetry for the error
+			TelemetryService.instance.captureEvent(TelemetryEventName.CODE_INDEX_ERROR, {
+				error: error instanceof Error ? error.message : String(error),
+				stack: error instanceof Error ? error.stack : undefined,
+				location: "validateEmbedder",
+			})
+
 			// If validation throws an exception, preserve the original error message
 			return {
 				valid: false,
@@ -132,6 +152,13 @@ export class CodeIndexServiceFactory {
 		const config = this.configManager.getConfig()
 
 		const provider = config.embedderProvider as EmbedderProvider
+
+		if (provider === "semble") {
+			throw new Error(
+				"Semble provider handles its own vector storage. Do not call createVectorStore() for semble - use SembleProvider instead.",
+			)
+		}
+
 		const defaultModel = getDefaultModelId(provider)
 		// Use the embedding model ID from config, not the chat model IDs
 		const modelId = config.modelId ?? defaultModel

@@ -1,12 +1,45 @@
 // npx vitest src/core/config/__tests__/ProviderSettingsManager.spec.ts
 
-import { ExtensionContext } from "vscode"
+import {
+	OPEN_AI_CODEX_SERVICE_TIER_KEY,
+	OpenAiCodexServiceTier,
+	providerIdentifiers,
+	retiredProviderIdentifiers,
+	type ProviderSettings,
+} from "@roo-code/types"
 
-import type { ProviderSettings } from "@roo-code/types"
+import { clearAllMocks } from "../../../test-utils/reset"
+import { makeExtensionContext } from "../../../test-utils/vscode"
 
-import { ProviderSettingsManager, ProviderProfiles } from "../ProviderSettingsManager"
+import { ProviderSettingsManager, ProviderProfiles, SyncCloudProfilesResult } from "../ProviderSettingsManager"
 
-// Mock VSCode ExtensionContext
+// `export()` builds an API handler per profile to read model capabilities. Mock
+// buildApiHandler with the real @roo-code/types model definitions so the token-field
+// filtering is driven by real capability flags, and so this suite stays isolated from
+// sibling specs that also mock "../../../api" (avoids a cross-file mock leak under
+// Vitest's singleFork pool).
+vi.mock("../../../api", async () => {
+	const types = await vi.importActual<typeof import("@roo-code/types")>("@roo-code/types")
+	const zaiModels = { ...types.internationalZAiModels, ...types.mainlandZAiModels } as Record<string, unknown>
+	const anthropicModels = types.anthropicModels as Record<string, unknown>
+	const modelInfoFor = (config: { apiProvider?: string; apiModelId?: string }) => {
+		const id = config?.apiModelId ?? ""
+		switch (config?.apiProvider) {
+			case "zai":
+				return zaiModels[id] ?? {}
+			case "anthropic":
+				return anthropicModels[id] ?? {}
+			default:
+				return {}
+		}
+	}
+	return {
+		buildApiHandler: (config: any) => ({
+			getModel: () => ({ id: config?.apiModelId ?? "", info: modelInfoFor(config) }),
+		}),
+	}
+})
+
 const mockSecrets = {
 	get: vi.fn(),
 	store: vi.fn(),
@@ -18,16 +51,17 @@ const mockGlobalState = {
 	update: vi.fn(),
 }
 
-const mockContext = {
-	secrets: mockSecrets,
-	globalState: mockGlobalState,
-} as unknown as ExtensionContext
+const baseContext = makeExtensionContext()
+const mockContext = makeExtensionContext({
+	secrets: { ...baseContext.secrets, ...mockSecrets },
+	globalState: { ...baseContext.globalState, ...mockGlobalState },
+})
 
 describe("ProviderSettingsManager", () => {
 	let providerSettingsManager: ProviderSettingsManager
 
 	beforeEach(() => {
-		vi.clearAllMocks()
+		clearAllMocks()
 		// Reset all mock implementations to default successful behavior
 		mockSecrets.get.mockResolvedValue(null)
 		mockSecrets.store.mockResolvedValue(undefined)
@@ -66,6 +100,7 @@ describe("ProviderSettingsManager", () => {
 						consecutiveMistakeLimitMigrated: true,
 						todoListEnabledMigrated: true,
 						claudeCodeLegacySettingsMigrated: true,
+						routerProviderMigrated: true,
 					},
 				}),
 			)
@@ -85,7 +120,7 @@ describe("ProviderSettingsManager", () => {
 							config: {},
 						},
 						test: {
-							apiProvider: "anthropic",
+							apiProvider: providerIdentifiers.anthropic,
 						},
 					},
 					migrations: {
@@ -117,11 +152,11 @@ describe("ProviderSettingsManager", () => {
 							rateLimitSeconds: undefined,
 						},
 						test: {
-							apiProvider: "anthropic",
+							apiProvider: providerIdentifiers.anthropic,
 							rateLimitSeconds: undefined,
 						},
 						existing: {
-							apiProvider: "anthropic",
+							apiProvider: providerIdentifiers.anthropic,
 							// this should not really be possible, unless someone has loaded a hand edited config,
 							// but we don't overwrite so we'll check that
 							rateLimitSeconds: 43,
@@ -154,11 +189,11 @@ describe("ProviderSettingsManager", () => {
 							consecutiveMistakeLimit: undefined,
 						},
 						test: {
-							apiProvider: "anthropic",
+							apiProvider: providerIdentifiers.anthropic,
 							consecutiveMistakeLimit: undefined,
 						},
 						existing: {
-							apiProvider: "anthropic",
+							apiProvider: providerIdentifiers.anthropic,
 							// this should not really be possible, unless someone has loaded a hand edited config,
 							// but we don't overwrite so we'll check that
 							consecutiveMistakeLimit: 5,
@@ -194,11 +229,11 @@ describe("ProviderSettingsManager", () => {
 							todoListEnabled: undefined,
 						},
 						test: {
-							apiProvider: "anthropic",
+							apiProvider: providerIdentifiers.anthropic,
 							todoListEnabled: undefined,
 						},
 						existing: {
-							apiProvider: "anthropic",
+							apiProvider: providerIdentifiers.anthropic,
 							// this should not really be possible, unless someone has loaded a hand edited config,
 							// but we don't overwrite so we'll check that
 							todoListEnabled: false,
@@ -224,6 +259,87 @@ describe("ProviderSettingsManager", () => {
 			expect(storedConfig.migrations.todoListEnabledMigrated).toEqual(true)
 		})
 
+		it("should migrate legacy Roo provider profiles into a setup-needed fallback", async () => {
+			mockSecrets.get.mockResolvedValue(
+				JSON.stringify({
+					currentApiConfigName: "default",
+					apiConfigs: {
+						default: {
+							config: {},
+							id: "default",
+							apiProvider: retiredProviderIdentifiers.roo,
+							apiModelId: "roo/code-supernova", // Old model ID
+						},
+						test: {
+							apiProvider: retiredProviderIdentifiers.roo,
+							apiModelId: "roo/code-supernova", // Old model ID
+						},
+						existing: {
+							apiProvider: retiredProviderIdentifiers.roo,
+							apiModelId: "roo/code-supernova-1-million", // Already migrated
+						},
+						otherProvider: {
+							apiProvider: providerIdentifiers.anthropic,
+							apiModelId: "roo/code-supernova", // Should not be migrated (different provider)
+						},
+						noProvider: {
+							id: "no-provider",
+							apiModelId: "roo/code-supernova", // Should not be migrated (no provider)
+						},
+					},
+					migrations: {
+						routerProviderMigrated: false,
+						rateLimitSecondsMigrated: true,
+						openAiHeadersMigrated: true,
+						consecutiveMistakeLimitMigrated: true,
+						todoListEnabledMigrated: true,
+					},
+				}),
+			)
+
+			await providerSettingsManager.initialize()
+
+			// Get the last call to store, which should contain the migrated config
+			const calls = mockSecrets.store.mock.calls
+			const storedConfig = JSON.parse(calls[calls.length - 1][1])
+
+			// Roo provider configs should be downgraded into an unconfigured fallback state
+			expect(storedConfig.apiConfigs.default.apiProvider).toBeUndefined()
+			expect(storedConfig.apiConfigs.default.apiModelId).toBeUndefined()
+			expect(storedConfig.apiConfigs.test.apiProvider).toBeUndefined()
+			expect(storedConfig.apiConfigs.test.apiModelId).toBeUndefined()
+			expect(storedConfig.apiConfigs.existing.apiProvider).toBeUndefined()
+			expect(storedConfig.apiConfigs.existing.apiModelId).toBeUndefined()
+			expect(storedConfig.migrations.routerProviderMigrated).toEqual(true)
+
+			// Non-roo provider configs should not be migrated
+			expect(storedConfig.apiConfigs.otherProvider.apiModelId).toEqual("roo/code-supernova")
+			expect(storedConfig.apiConfigs.noProvider.apiModelId).toEqual("roo/code-supernova")
+		})
+
+		it("should downgrade Roo provider when saving a profile", async () => {
+			mockSecrets.get.mockResolvedValue(
+				JSON.stringify({
+					currentApiConfigName: "default",
+					apiConfigs: {
+						default: { id: "default" },
+					},
+					migrations: {},
+				}),
+			)
+
+			await providerSettingsManager.saveConfig("router-profile", {
+				id: "router-id",
+				apiProvider: retiredProviderIdentifiers.roo,
+				apiModelId: "roo/code-supernova",
+				rooApiKey: "router-key",
+			} as any)
+
+			const calls = mockSecrets.store.mock.calls
+			const storedConfig = JSON.parse(calls[calls.length - 1][1])
+			expect(storedConfig.apiConfigs["router-profile"]).toEqual({ id: "router-id" })
+		})
+
 		it("should throw error if secrets storage fails", async () => {
 			mockSecrets.get.mockRejectedValue(new Error("Storage failed"))
 
@@ -242,7 +358,7 @@ describe("ProviderSettingsManager", () => {
 						id: "default",
 					},
 					test: {
-						apiProvider: "anthropic",
+						apiProvider: providerIdentifiers.anthropic,
 						id: "test-id",
 					},
 				},
@@ -261,7 +377,7 @@ describe("ProviderSettingsManager", () => {
 			const configs = await providerSettingsManager.listConfig()
 			expect(configs).toEqual([
 				{ name: "default", id: "default", apiProvider: undefined },
-				{ name: "test", id: "test-id", apiProvider: "anthropic" },
+				{ name: "test", id: "test-id", apiProvider: providerIdentifiers.anthropic },
 			])
 		})
 
@@ -311,7 +427,7 @@ describe("ProviderSettingsManager", () => {
 			)
 
 			const newConfig: ProviderSettings = {
-				apiProvider: "vertex",
+				apiProvider: providerIdentifiers.vertex,
 				apiModelId: "gemini-2.5-flash-preview-05-20",
 				vertexKeyFile: "test-key-file",
 			}
@@ -342,6 +458,32 @@ describe("ProviderSettingsManager", () => {
 			expect(storedConfig).toEqual(expectedConfig)
 		})
 
+		it.each([OpenAiCodexServiceTier.Default, OpenAiCodexServiceTier.Priority] as const)(
+			"should persist the OpenAI Codex %s speed preference",
+			async (openAiCodexServiceTier) => {
+				mockSecrets.get.mockResolvedValue(
+					JSON.stringify({
+						currentApiConfigName: "default",
+						apiConfigs: { default: {} },
+						modeApiConfigs: {},
+					}),
+				)
+
+				await providerSettingsManager.saveConfig("codex", {
+					apiProvider: providerIdentifiers.openaiCodex,
+					apiModelId: "gpt-5.6-sol",
+					[OPEN_AI_CODEX_SERVICE_TIER_KEY]: openAiCodexServiceTier,
+				})
+
+				const storedProfiles = JSON.parse(mockSecrets.store.mock.calls.at(-1)?.[1])
+				expect(storedProfiles.apiConfigs.codex).toMatchObject({
+					apiProvider: providerIdentifiers.openaiCodex,
+					apiModelId: "gpt-5.6-sol",
+					[OPEN_AI_CODEX_SERVICE_TIER_KEY]: openAiCodexServiceTier,
+				})
+			},
+		)
+
 		it("should only save provider relevant settings", async () => {
 			mockSecrets.get.mockResolvedValue(
 				JSON.stringify({
@@ -358,7 +500,7 @@ describe("ProviderSettingsManager", () => {
 			)
 
 			const newConfig: ProviderSettings = {
-				apiProvider: "anthropic",
+				apiProvider: providerIdentifiers.anthropic,
 				apiKey: "test-key",
 			}
 			const newConfigWithExtra: ProviderSettings = {
@@ -397,7 +539,7 @@ describe("ProviderSettingsManager", () => {
 				currentApiConfigName: "default",
 				apiConfigs: {
 					test: {
-						apiProvider: "anthropic",
+						apiProvider: providerIdentifiers.anthropic,
 						apiKey: "old-key",
 						id: "test-id",
 					},
@@ -410,7 +552,7 @@ describe("ProviderSettingsManager", () => {
 			mockSecrets.get.mockResolvedValue(JSON.stringify(existingConfig))
 
 			const updatedConfig: ProviderSettings = {
-				apiProvider: "anthropic",
+				apiProvider: providerIdentifiers.anthropic,
 				apiKey: "new-key",
 			}
 
@@ -420,7 +562,7 @@ describe("ProviderSettingsManager", () => {
 				currentApiConfigName: "default",
 				apiConfigs: {
 					test: {
-						apiProvider: "anthropic",
+						apiProvider: providerIdentifiers.anthropic,
 						apiKey: "new-key",
 						id: "test-id",
 					},
@@ -473,7 +615,7 @@ describe("ProviderSettingsManager", () => {
 			// Include a legacy provider-specific field (groqApiKey) that is no
 			// longer in the schema - passthrough() must keep it.
 			const retiredConfig = {
-				apiProvider: "groq",
+				apiProvider: retiredProviderIdentifiers.groq,
 				apiKey: "legacy-key",
 				apiModelId: "legacy-model",
 				openAiBaseUrl: "https://legacy.example/v1",
@@ -506,7 +648,7 @@ describe("ProviderSettingsManager", () => {
 						id: "default",
 					},
 					test: {
-						apiProvider: "anthropic",
+						apiProvider: providerIdentifiers.anthropic,
 						id: "test-id",
 					},
 				},
@@ -558,40 +700,12 @@ describe("ProviderSettingsManager", () => {
 	})
 
 	describe("LoadConfig", () => {
-		it("preserves Roo Code Router configs as retired providers", async () => {
-			const existingConfig = {
-				currentApiConfigName: "default",
-				apiConfigs: {
-					default: {
-						apiProvider: "roo",
-						apiModelId: "xai/grok-code-fast-1",
-						rooApiKey: "legacy-key",
-						id: "default-id",
-					},
-				},
-				migrations: {
-					rateLimitSecondsMigrated: true,
-					openAiHeadersMigrated: true,
-					consecutiveMistakeLimitMigrated: true,
-					todoListEnabledMigrated: true,
-					claudeCodeLegacySettingsMigrated: true,
-				},
-			}
-
-			mockSecrets.get.mockResolvedValue(JSON.stringify(existingConfig))
-
-			const { name, ...providerSettings } = await providerSettingsManager.getProfile({ name: "default" })
-
-			expect(name).toBe("default")
-			expect(providerSettings).toEqual(existingConfig.apiConfigs.default)
-		})
-
 		it("should load config and update current config name", async () => {
 			const existingConfig: ProviderProfiles = {
 				currentApiConfigName: "default",
 				apiConfigs: {
 					test: {
-						apiProvider: "anthropic",
+						apiProvider: providerIdentifiers.anthropic,
 						apiKey: "test-key",
 						id: "test-id",
 					},
@@ -607,7 +721,11 @@ describe("ProviderSettingsManager", () => {
 			const { name, ...providerSettings } = await providerSettingsManager.activateProfile({ name: "test" })
 
 			expect(name).toBe("test")
-			expect(providerSettings).toEqual({ apiProvider: "anthropic", apiKey: "test-key", id: "test-id" })
+			expect(providerSettings).toEqual({
+				apiProvider: providerIdentifiers.anthropic,
+				apiKey: "test-key",
+				id: "test-id",
+			})
 
 			// Get the stored config to check the structure.
 			const calls = mockSecrets.store.mock.calls
@@ -615,7 +733,7 @@ describe("ProviderSettingsManager", () => {
 			expect(storedConfig.currentApiConfigName).toBe("test")
 
 			expect(storedConfig.apiConfigs.test).toEqual({
-				apiProvider: "anthropic",
+				apiProvider: providerIdentifiers.anthropic,
 				apiKey: "test-key",
 				id: "test-id",
 			})
@@ -638,7 +756,7 @@ describe("ProviderSettingsManager", () => {
 			mockSecrets.get.mockResolvedValue(
 				JSON.stringify({
 					currentApiConfigName: "default",
-					apiConfigs: { test: { apiProvider: "anthropic", id: "test-id" } },
+					apiConfigs: { test: { apiProvider: providerIdentifiers.anthropic, id: "test-id" } },
 					migrations: {
 						rateLimitSecondsMigrated: true,
 						openAiHeadersMigrated: true,
@@ -658,7 +776,7 @@ describe("ProviderSettingsManager", () => {
 				currentApiConfigName: "valid",
 				apiConfigs: {
 					valid: {
-						apiProvider: "anthropic",
+						apiProvider: providerIdentifiers.anthropic,
 						apiKey: "valid-key",
 						apiModelId: "claude-3-opus-20240229",
 						id: "valid-id",
@@ -705,7 +823,7 @@ describe("ProviderSettingsManager", () => {
 				apiConfigs: {
 					retiredProvider: {
 						id: "retired-id",
-						apiProvider: "groq",
+						apiProvider: retiredProviderIdentifiers.groq,
 						apiKey: "legacy-key",
 						apiModelId: "legacy-model",
 						openAiBaseUrl: "https://legacy.example/v1",
@@ -748,7 +866,7 @@ describe("ProviderSettingsManager", () => {
 				currentApiConfigName: "valid",
 				apiConfigs: {
 					valid: {
-						apiProvider: "anthropic",
+						apiProvider: providerIdentifiers.anthropic,
 						apiKey: "valid-key",
 						apiModelId: "claude-3-opus-20240229",
 						rateLimitSeconds: 0,
@@ -799,7 +917,7 @@ describe("ProviderSettingsManager", () => {
 				apiConfigs: {
 					retired: {
 						id: "retired-id",
-						apiProvider: "groq",
+						apiProvider: retiredProviderIdentifiers.groq,
 						apiKey: "legacy-key",
 						apiModelId: "legacy-model",
 						openAiBaseUrl: "https://legacy.example/v1",
@@ -820,6 +938,52 @@ describe("ProviderSettingsManager", () => {
 			expect(exported.apiConfigs.retired.modelMaxTokens).toBe(4096)
 			expect(exported.apiConfigs.retired.modelMaxThinkingTokens).toBe(2048)
 		})
+
+		it("should preserve modelMaxTokens for models that support a configurable max output (e.g. GLM)", async () => {
+			const existingConfig: ProviderProfiles = {
+				currentApiConfigName: "glm",
+				apiConfigs: {
+					glm: {
+						id: "glm-id",
+						apiProvider: providerIdentifiers.zai,
+						apiModelId: "glm-5.1",
+						modelMaxTokens: 8192,
+						modelMaxThinkingTokens: 2048,
+					},
+				},
+			}
+
+			mockSecrets.get.mockResolvedValue(JSON.stringify(existingConfig))
+
+			const exported = await providerSettingsManager.export()
+
+			// GLM exposes a configurable max output (supportsMaxTokens) but no reasoning budget,
+			// so modelMaxTokens must survive the export while modelMaxThinkingTokens is dropped.
+			expect(exported.apiConfigs.glm.modelMaxTokens).toBe(8192)
+			expect(exported.apiConfigs.glm.modelMaxThinkingTokens).toBeUndefined()
+		})
+
+		it("should strip both token fields for models that support neither reasoning budgets nor a configurable max", async () => {
+			const existingConfig: ProviderProfiles = {
+				currentApiConfigName: "anthropic",
+				apiConfigs: {
+					anthropic: {
+						id: "anthropic-id",
+						apiProvider: providerIdentifiers.anthropic,
+						apiModelId: "claude-3-5-haiku-20241022",
+						modelMaxTokens: 8192,
+						modelMaxThinkingTokens: 2048,
+					},
+				},
+			}
+
+			mockSecrets.get.mockResolvedValue(JSON.stringify(existingConfig))
+
+			const exported = await providerSettingsManager.export()
+
+			expect(exported.apiConfigs.anthropic.modelMaxTokens).toBeUndefined()
+			expect(exported.apiConfigs.anthropic.modelMaxThinkingTokens).toBeUndefined()
+		})
 	})
 
 	describe("ResetAllConfigs", () => {
@@ -828,7 +992,7 @@ describe("ProviderSettingsManager", () => {
 			mockSecrets.get.mockResolvedValue(
 				JSON.stringify({
 					currentApiConfigName: "test",
-					apiConfigs: { test: { apiProvider: "anthropic", id: "test-id" } },
+					apiConfigs: { test: { apiProvider: providerIdentifiers.anthropic, id: "test-id" } },
 				}),
 			)
 
@@ -843,7 +1007,10 @@ describe("ProviderSettingsManager", () => {
 		it("should return true for existing config", async () => {
 			const existingConfig: ProviderProfiles = {
 				currentApiConfigName: "default",
-				apiConfigs: { default: { id: "default" }, test: { apiProvider: "anthropic", id: "test-id" } },
+				apiConfigs: {
+					default: { id: "default" },
+					test: { apiProvider: providerIdentifiers.anthropic, id: "test-id" },
+				},
 				migrations: { rateLimitSecondsMigrated: false },
 			}
 
@@ -868,6 +1035,449 @@ describe("ProviderSettingsManager", () => {
 			await expect(providerSettingsManager.hasConfig("test")).rejects.toThrow(
 				"Failed to check config existence: Error: Failed to read provider profiles from secrets: Error: Storage failed",
 			)
+		})
+	})
+
+	describe("syncCloudProfiles", () => {
+		it("should add new cloud profiles without secret keys", async () => {
+			const existingConfig: ProviderProfiles = {
+				currentApiConfigName: "default",
+				apiConfigs: {
+					default: { id: "default-id" },
+				},
+				cloudProfileIds: [],
+			}
+
+			mockSecrets.get.mockResolvedValue(JSON.stringify(existingConfig))
+
+			const cloudProfiles = {
+				"cloud-profile": {
+					id: "cloud-id-1",
+					apiProvider: providerIdentifiers.anthropic,
+					apiKey: "secret-key", // This should be removed
+					apiModelId: "claude-3-opus-20240229",
+				},
+			}
+
+			const result = await providerSettingsManager.syncCloudProfiles(cloudProfiles)
+
+			expect(result.hasChanges).toBe(true)
+			expect(result.activeProfileChanged).toBe(false)
+			expect(result.activeProfileId).toBe("")
+
+			const storedConfig = JSON.parse(mockSecrets.store.mock.calls[0][1])
+			expect(storedConfig.apiConfigs["cloud-profile"]).toEqual({
+				id: "cloud-id-1",
+				apiProvider: providerIdentifiers.anthropic,
+				apiModelId: "claude-3-opus-20240229",
+				// apiKey should be removed
+			})
+			expect(storedConfig.cloudProfileIds).toEqual(["cloud-id-1"])
+		})
+
+		it("should update existing cloud profiles by ID, preserving secret keys", async () => {
+			const existingConfig: ProviderProfiles = {
+				currentApiConfigName: "default",
+				apiConfigs: {
+					default: { id: "default-id" },
+					"existing-cloud": {
+						id: "cloud-id-1",
+						apiProvider: providerIdentifiers.anthropic,
+						apiKey: "existing-secret",
+						apiModelId: "claude-3-haiku-20240307",
+					},
+				},
+				cloudProfileIds: ["cloud-id-1"],
+			}
+
+			mockSecrets.get.mockResolvedValue(JSON.stringify(existingConfig))
+
+			const cloudProfiles = {
+				"updated-name": {
+					id: "cloud-id-1",
+					apiProvider: providerIdentifiers.anthropic,
+					apiKey: "new-secret", // Should be ignored
+					apiModelId: "claude-3-opus-20240229",
+				},
+			}
+
+			const result = await providerSettingsManager.syncCloudProfiles(cloudProfiles)
+
+			expect(result.hasChanges).toBe(true)
+			expect(result.activeProfileChanged).toBe(false)
+			expect(result.activeProfileId).toBe("")
+
+			const storedConfig = JSON.parse(mockSecrets.store.mock.calls[0][1])
+			expect(storedConfig.apiConfigs["updated-name"]).toEqual({
+				id: "cloud-id-1",
+				apiProvider: providerIdentifiers.anthropic,
+				apiKey: "existing-secret", // Preserved
+				apiModelId: "claude-3-opus-20240229", // Updated
+			})
+			expect(storedConfig.apiConfigs["existing-cloud"]).toBeUndefined()
+			expect(storedConfig.cloudProfileIds).toEqual(["cloud-id-1"])
+		})
+
+		it("should delete cloud profiles not in the new cloud profiles", async () => {
+			const existingConfig: ProviderProfiles = {
+				currentApiConfigName: "default",
+				apiConfigs: {
+					default: { id: "default-id" },
+					"cloud-profile-1": { id: "cloud-id-1", apiProvider: providerIdentifiers.anthropic },
+					"cloud-profile-2": { id: "cloud-id-2", apiProvider: providerIdentifiers.openai },
+				},
+				cloudProfileIds: ["cloud-id-1", "cloud-id-2"],
+			}
+
+			mockSecrets.get.mockResolvedValue(JSON.stringify(existingConfig))
+
+			const cloudProfiles = {
+				"cloud-profile-1": {
+					id: "cloud-id-1",
+					apiProvider: providerIdentifiers.anthropic,
+				},
+				// cloud-profile-2 is missing, should be deleted
+			}
+
+			const result = await providerSettingsManager.syncCloudProfiles(cloudProfiles)
+
+			expect(result.hasChanges).toBe(true)
+			expect(result.activeProfileChanged).toBe(false)
+			expect(result.activeProfileId).toBe("")
+
+			const storedConfig = JSON.parse(mockSecrets.store.mock.calls[0][1])
+			expect(storedConfig.apiConfigs["cloud-profile-1"]).toBeDefined()
+			expect(storedConfig.apiConfigs["cloud-profile-2"]).toBeUndefined()
+			expect(storedConfig.cloudProfileIds).toEqual(["cloud-id-1"])
+		})
+
+		it("should rename existing non-cloud profile when cloud profile has same name", async () => {
+			const existingConfig: ProviderProfiles = {
+				currentApiConfigName: "default",
+				apiConfigs: {
+					default: { id: "default-id" },
+					"conflict-name": { id: "local-id", apiProvider: providerIdentifiers.openai },
+				},
+				cloudProfileIds: [],
+			}
+
+			mockSecrets.get.mockResolvedValue(JSON.stringify(existingConfig))
+
+			const cloudProfiles = {
+				"conflict-name": {
+					id: "cloud-id-1",
+					apiProvider: providerIdentifiers.anthropic,
+				},
+			}
+
+			const result = await providerSettingsManager.syncCloudProfiles(cloudProfiles)
+
+			expect(result.hasChanges).toBe(true)
+			expect(result.activeProfileChanged).toBe(false)
+			expect(result.activeProfileId).toBe("")
+
+			const storedConfig = JSON.parse(mockSecrets.store.mock.calls[0][1])
+			expect(storedConfig.apiConfigs["conflict-name"]).toEqual({
+				id: "cloud-id-1",
+				apiProvider: providerIdentifiers.anthropic,
+			})
+			expect(storedConfig.apiConfigs["conflict-name_local"]).toEqual({
+				id: "local-id",
+				apiProvider: providerIdentifiers.openai,
+			})
+			expect(storedConfig.cloudProfileIds).toEqual(["cloud-id-1"])
+		})
+
+		it("should handle multiple naming conflicts with incremental suffixes", async () => {
+			const existingConfig: ProviderProfiles = {
+				currentApiConfigName: "default",
+				apiConfigs: {
+					default: { id: "default-id" },
+					"conflict-name": { id: "local-id-1", apiProvider: providerIdentifiers.openai },
+					"conflict-name_local": { id: "local-id-2", apiProvider: providerIdentifiers.vertex },
+				},
+				cloudProfileIds: [],
+			}
+
+			mockSecrets.get.mockResolvedValue(JSON.stringify(existingConfig))
+
+			const cloudProfiles = {
+				"conflict-name": {
+					id: "cloud-id-1",
+					apiProvider: providerIdentifiers.anthropic,
+				},
+			}
+
+			const result = await providerSettingsManager.syncCloudProfiles(cloudProfiles)
+
+			expect(result.hasChanges).toBe(true)
+			expect(result.activeProfileChanged).toBe(false)
+			expect(result.activeProfileId).toBe("")
+
+			const storedConfig = JSON.parse(mockSecrets.store.mock.calls[0][1])
+			expect(storedConfig.apiConfigs["conflict-name"]).toEqual({
+				id: "cloud-id-1",
+				apiProvider: providerIdentifiers.anthropic,
+			})
+			expect(storedConfig.apiConfigs["conflict-name_1"]).toEqual({
+				id: "local-id-1",
+				apiProvider: providerIdentifiers.openai,
+			})
+			expect(storedConfig.apiConfigs["conflict-name_local"]).toEqual({
+				id: "local-id-2",
+				apiProvider: providerIdentifiers.vertex,
+			})
+		})
+
+		it("should handle empty cloud profiles by deleting all cloud-managed profiles", async () => {
+			const existingConfig: ProviderProfiles = {
+				currentApiConfigName: "default",
+				apiConfigs: {
+					default: { id: "default-id" },
+					"cloud-profile-1": { id: "cloud-id-1", apiProvider: providerIdentifiers.anthropic },
+					"cloud-profile-2": { id: "cloud-id-2", apiProvider: providerIdentifiers.openai },
+				},
+				cloudProfileIds: ["cloud-id-1", "cloud-id-2"],
+			}
+
+			mockSecrets.get.mockResolvedValue(JSON.stringify(existingConfig))
+
+			const cloudProfiles = {}
+
+			const result = await providerSettingsManager.syncCloudProfiles(cloudProfiles)
+
+			expect(result.hasChanges).toBe(true)
+			expect(result.activeProfileChanged).toBe(false)
+			expect(result.activeProfileId).toBe("")
+
+			const storedConfig = JSON.parse(mockSecrets.store.mock.calls[0][1])
+			expect(storedConfig.apiConfigs["cloud-profile-1"]).toBeUndefined()
+			expect(storedConfig.apiConfigs["cloud-profile-2"]).toBeUndefined()
+			expect(storedConfig.apiConfigs["default"]).toBeDefined()
+			expect(storedConfig.cloudProfileIds).toEqual([])
+		})
+
+		it("should skip cloud profiles without IDs", async () => {
+			const existingConfig: ProviderProfiles = {
+				currentApiConfigName: "default",
+				apiConfigs: {
+					default: { id: "default-id" },
+				},
+				cloudProfileIds: [],
+			}
+
+			mockSecrets.get.mockResolvedValue(JSON.stringify(existingConfig))
+
+			const cloudProfiles = {
+				"valid-profile": {
+					id: "cloud-id-1",
+					apiProvider: providerIdentifiers.anthropic,
+				},
+				"invalid-profile": {
+					// Missing id
+					apiProvider: providerIdentifiers.openai,
+				},
+			}
+
+			const result = await providerSettingsManager.syncCloudProfiles(cloudProfiles)
+
+			expect(result.hasChanges).toBe(true)
+			expect(result.activeProfileChanged).toBe(false)
+			expect(result.activeProfileId).toBe("")
+
+			const storedConfig = JSON.parse(mockSecrets.store.mock.calls[0][1])
+			expect(storedConfig.apiConfigs["valid-profile"]).toBeDefined()
+			expect(storedConfig.apiConfigs["invalid-profile"]).toBeUndefined()
+			expect(storedConfig.cloudProfileIds).toEqual(["cloud-id-1"])
+		})
+
+		it("should handle complex sync scenario with multiple operations", async () => {
+			const existingConfig: ProviderProfiles = {
+				currentApiConfigName: "default",
+				apiConfigs: {
+					default: { id: "default-id" },
+					"keep-cloud": { id: "cloud-id-1", apiProvider: providerIdentifiers.anthropic, apiKey: "secret1" },
+					"delete-cloud": { id: "cloud-id-2", apiProvider: providerIdentifiers.openai },
+					"rename-me": { id: "local-id", apiProvider: providerIdentifiers.vertex },
+				},
+				cloudProfileIds: ["cloud-id-1", "cloud-id-2"],
+			}
+
+			mockSecrets.get.mockResolvedValue(JSON.stringify(existingConfig))
+
+			const cloudProfiles = {
+				"updated-keep": {
+					id: "cloud-id-1",
+					apiProvider: providerIdentifiers.anthropic,
+					apiKey: "new-secret", // Should be ignored
+					apiModelId: "claude-3-opus-20240229",
+				},
+				"rename-me": {
+					id: "cloud-id-3",
+					apiProvider: providerIdentifiers.openai,
+				},
+				// delete-cloud is missing (should be deleted)
+				// new profile
+				"new-cloud": {
+					id: "cloud-id-4",
+					apiProvider: providerIdentifiers.vertex,
+				},
+			}
+
+			const result = await providerSettingsManager.syncCloudProfiles(cloudProfiles)
+
+			expect(result.hasChanges).toBe(true)
+			expect(result.activeProfileChanged).toBe(false)
+			expect(result.activeProfileId).toBe("")
+
+			const storedConfig = JSON.parse(mockSecrets.store.mock.calls[0][1])
+
+			// Check deletions
+			expect(storedConfig.apiConfigs["delete-cloud"]).toBeUndefined()
+			expect(storedConfig.apiConfigs["keep-cloud"]).toBeUndefined()
+
+			// Check updates
+			expect(storedConfig.apiConfigs["updated-keep"]).toEqual({
+				id: "cloud-id-1",
+				apiProvider: providerIdentifiers.anthropic,
+				apiKey: "secret1", // preserved
+				apiModelId: "claude-3-opus-20240229",
+			})
+
+			// Check renames
+			expect(storedConfig.apiConfigs["rename-me_local"]).toEqual({
+				id: "local-id",
+				apiProvider: providerIdentifiers.vertex,
+			})
+			expect(storedConfig.apiConfigs["rename-me"]).toEqual({
+				id: "cloud-id-3",
+				apiProvider: providerIdentifiers.openai,
+			})
+
+			// Check new additions
+			expect(storedConfig.apiConfigs["new-cloud"]).toEqual({
+				id: "cloud-id-4",
+				apiProvider: providerIdentifiers.vertex,
+			})
+
+			expect(storedConfig.cloudProfileIds).toEqual(["cloud-id-1", "cloud-id-3", "cloud-id-4"])
+		})
+
+		it("should throw error if secrets storage fails", async () => {
+			mockSecrets.get.mockResolvedValue(
+				JSON.stringify({
+					currentApiConfigName: "default",
+					apiConfigs: { default: { id: "default-id" } },
+					cloudProfileIds: [],
+				}),
+			)
+			mockSecrets.store.mockRejectedValue(new Error("Storage failed"))
+
+			await expect(providerSettingsManager.syncCloudProfiles({})).rejects.toThrow(
+				"Failed to sync cloud profiles: Error: Failed to write provider profiles to secrets: Error: Storage failed",
+			)
+		})
+
+		it("should track active profile changes when active profile is updated", async () => {
+			const existingConfig: ProviderProfiles = {
+				currentApiConfigName: "active-profile",
+				apiConfigs: {
+					"active-profile": {
+						id: "active-id",
+						apiProvider: providerIdentifiers.anthropic,
+						apiKey: "old-key",
+					},
+				},
+				cloudProfileIds: ["active-id"],
+			}
+
+			mockSecrets.get.mockResolvedValue(JSON.stringify(existingConfig))
+
+			const cloudProfiles = {
+				"active-profile": {
+					id: "active-id",
+					apiProvider: providerIdentifiers.anthropic,
+					apiModelId: "claude-3-opus-20240229", // Updated setting
+				},
+			}
+
+			const result = await providerSettingsManager.syncCloudProfiles(cloudProfiles, "active-profile")
+
+			expect(result.hasChanges).toBe(true)
+			expect(result.activeProfileChanged).toBe(true)
+			expect(result.activeProfileId).toBe("active-id")
+		})
+
+		it("should track active profile changes when active profile is deleted", async () => {
+			const existingConfig: ProviderProfiles = {
+				currentApiConfigName: "active-profile",
+				apiConfigs: {
+					"active-profile": { id: "active-id", apiProvider: providerIdentifiers.anthropic },
+					"backup-profile": { id: "backup-id", apiProvider: providerIdentifiers.openai },
+				},
+				cloudProfileIds: ["active-id"],
+			}
+
+			mockSecrets.get.mockResolvedValue(JSON.stringify(existingConfig))
+
+			const cloudProfiles = {} // Active profile deleted
+
+			const result = await providerSettingsManager.syncCloudProfiles(cloudProfiles, "active-profile")
+
+			expect(result.hasChanges).toBe(true)
+			expect(result.activeProfileChanged).toBe(true)
+			expect(result.activeProfileId).toBe("backup-id") // Should switch to first available
+		})
+
+		it("should create default profile when all profiles are deleted", async () => {
+			const existingConfig: ProviderProfiles = {
+				currentApiConfigName: "only-profile",
+				apiConfigs: {
+					"only-profile": { id: "only-id", apiProvider: providerIdentifiers.anthropic },
+				},
+				cloudProfileIds: ["only-id"],
+			}
+
+			mockSecrets.get.mockResolvedValue(JSON.stringify(existingConfig))
+
+			const cloudProfiles = {} // All profiles deleted
+
+			const result = await providerSettingsManager.syncCloudProfiles(cloudProfiles, "only-profile")
+
+			expect(result.hasChanges).toBe(true)
+			expect(result.activeProfileChanged).toBe(true)
+			expect(result.activeProfileId).toBeTruthy() // Should have new default profile ID
+
+			const storedConfig = JSON.parse(mockSecrets.store.mock.calls[0][1])
+			expect(storedConfig.apiConfigs["default"]).toBeDefined()
+			expect(storedConfig.apiConfigs["default"].id).toBe(result.activeProfileId)
+		})
+
+		it("should not mark active profile as changed when it's not affected", async () => {
+			const existingConfig: ProviderProfiles = {
+				currentApiConfigName: "local-profile",
+				apiConfigs: {
+					"local-profile": { id: "local-id", apiProvider: providerIdentifiers.anthropic },
+					"cloud-profile": { id: "cloud-id", apiProvider: providerIdentifiers.openai },
+				},
+				cloudProfileIds: ["cloud-id"],
+			}
+
+			mockSecrets.get.mockResolvedValue(JSON.stringify(existingConfig))
+
+			const cloudProfiles = {
+				"cloud-profile": {
+					id: "cloud-id",
+					apiProvider: providerIdentifiers.openai,
+					apiModelId: "gpt-4", // Updated cloud profile
+				},
+			}
+
+			const result = await providerSettingsManager.syncCloudProfiles(cloudProfiles, "local-profile")
+
+			expect(result.hasChanges).toBe(true)
+			expect(result.activeProfileChanged).toBe(false)
+			expect(result.activeProfileId).toBe("local-id")
 		})
 	})
 })

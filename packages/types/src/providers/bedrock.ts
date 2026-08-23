@@ -51,6 +51,24 @@ export const bedrockModels = {
 			},
 		],
 	},
+	"anthropic.claude-sonnet-5": {
+		maxTokens: 8192,
+		contextWindow: 1_000_000, // 1M context window native (no beta header required)
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsReasoningBudget: true,
+		supportsReasoningBinary: true,
+		supportsTemperature: false,
+		inputPrice: 2.0, // $2 per million input tokens (introductory pricing through Aug 31, 2026)
+		outputPrice: 10.0, // $10 per million output tokens (introductory pricing through Aug 31, 2026)
+		cacheWritesPrice: 2.5, // $2.50 per million tokens (introductory pricing through Aug 31, 2026)
+		cacheReadsPrice: 0.2, // $0.20 per million tokens (introductory pricing through Aug 31, 2026)
+		minTokensPerCachePoint: 1024,
+		maxCachePoints: 4,
+		cachableFields: ["system", "messages", "tools"],
+		description:
+			"Claude Sonnet 5 is the best combination of speed and intelligence, optimized for coding, tool use, and agentic workflows.",
+	},
 	"amazon.nova-pro-v1:0": {
 		maxTokens: 5000,
 		contextWindow: 300_000,
@@ -143,83 +161,6 @@ export const bedrockModels = {
 		maxCachePoints: 4,
 		cachableFields: ["system", "messages", "tools"],
 	},
-	// Claude Opus 5 / 4.8 / 4.7 and Sonnet 5 use adaptive thinking: a manual
-	// `budget_tokens` allowance and the sampling parameters are rejected, and depth
-	// is set through `output_config.effort`. They are natively 1M context with no
-	// long-context price premium, so - unlike the 4.5/4.6 entries - they carry no
-	// `tiers` and are absent from `BEDROCK_1M_CONTEXT_MODEL_IDS`.
-	"anthropic.claude-opus-5": {
-		maxTokens: 128_000,
-		contextWindow: 1_000_000,
-		supportsImages: true,
-		supportsPromptCache: true,
-		inputPrice: 5.0, // $5 per million input tokens
-		outputPrice: 25.0, // $25 per million output tokens
-		cacheWritesPrice: 6.25, // $6.25 per million tokens
-		cacheReadsPrice: 0.5, // $0.50 per million tokens
-		minTokensPerCachePoint: 1024,
-		maxCachePoints: 4,
-		cachableFields: ["system", "messages", "tools"],
-		supportsAdaptiveThinking: true,
-		supportsTemperature: false,
-		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
-		reasoningEffort: "high",
-		requiredReasoningEffort: true,
-	},
-	"anthropic.claude-opus-4-8-v1": {
-		maxTokens: 128_000,
-		contextWindow: 1_000_000,
-		supportsImages: true,
-		supportsPromptCache: true,
-		inputPrice: 5.0, // $5 per million input tokens
-		outputPrice: 25.0, // $25 per million output tokens
-		cacheWritesPrice: 6.25, // $6.25 per million tokens
-		cacheReadsPrice: 0.5, // $0.50 per million tokens
-		minTokensPerCachePoint: 1024,
-		maxCachePoints: 4,
-		cachableFields: ["system", "messages", "tools"],
-		supportsAdaptiveThinking: true,
-		supportsTemperature: false,
-		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
-		reasoningEffort: "high",
-		requiredReasoningEffort: true,
-	},
-	"anthropic.claude-opus-4-7-v1": {
-		maxTokens: 128_000,
-		contextWindow: 1_000_000,
-		supportsImages: true,
-		supportsPromptCache: true,
-		inputPrice: 5.0, // $5 per million input tokens
-		outputPrice: 25.0, // $25 per million output tokens
-		cacheWritesPrice: 6.25, // $6.25 per million tokens
-		cacheReadsPrice: 0.5, // $0.50 per million tokens
-		minTokensPerCachePoint: 1024,
-		maxCachePoints: 4,
-		cachableFields: ["system", "messages", "tools"],
-		supportsAdaptiveThinking: true,
-		supportsTemperature: false,
-		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
-		reasoningEffort: "high",
-		requiredReasoningEffort: true,
-	},
-	"anthropic.claude-sonnet-5": {
-		maxTokens: 128_000,
-		contextWindow: 1_000_000,
-		supportsImages: true,
-		supportsPromptCache: true,
-		inputPrice: 3.0, // $3 per million input tokens
-		outputPrice: 15.0, // $15 per million output tokens
-		cacheWritesPrice: 3.75, // $3.75 per million tokens
-		cacheReadsPrice: 0.3, // $0.30 per million tokens
-		minTokensPerCachePoint: 1024,
-		maxCachePoints: 4,
-		cachableFields: ["system", "messages", "tools"],
-		supportsAdaptiveThinking: true,
-		supportsTemperature: false,
-		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
-		reasoningEffort: "high",
-		requiredReasoningEffort: true,
-	},
 	"anthropic.claude-opus-4-6-v1": {
 		maxTokens: 8192,
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
@@ -243,6 +184,91 @@ export const bedrockModels = {
 				cacheReadsPrice: 1.0, // $1.00 per million tokens (>200K context)
 			},
 		],
+	},
+	"anthropic.claude-opus-4-7": {
+		maxTokens: 8192,
+		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsReasoningBudget: true,
+		inputPrice: 5.0, // $5 per million input tokens (≤200K context) - verify against Bedrock console
+		outputPrice: 25.0, // $25 per million output tokens (≤200K context) - verify against Bedrock console
+		cacheWritesPrice: 6.25, // $6.25 per million tokens
+		cacheReadsPrice: 0.5, // $0.50 per million tokens
+		minTokensPerCachePoint: 1024,
+		maxCachePoints: 4,
+		cachableFields: ["system", "messages", "tools"],
+		// Tiered pricing for extended context (requires beta flag 'context-1m-2025-08-07')
+		tiers: [
+			{
+				contextWindow: 1_000_000, // 1M tokens with beta flag
+				inputPrice: 10.0, // $10 per million input tokens (>200K context)
+				outputPrice: 37.5, // $37.50 per million output tokens (>200K context)
+				cacheWritesPrice: 12.5, // $12.50 per million tokens (>200K context)
+				cacheReadsPrice: 1.0, // $1.00 per million tokens (>200K context)
+			},
+		],
+	},
+	"anthropic.claude-opus-4-8": {
+		maxTokens: 8192,
+		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsReasoningBudget: true,
+		inputPrice: 5.0, // $5 per million input tokens (≤200K context) - verify against Bedrock console
+		outputPrice: 25.0, // $25 per million output tokens (≤200K context) - verify against Bedrock console
+		cacheWritesPrice: 6.25, // $6.25 per million tokens
+		cacheReadsPrice: 0.5, // $0.50 per million tokens
+		minTokensPerCachePoint: 1024,
+		maxCachePoints: 4,
+		cachableFields: ["system", "messages", "tools"],
+		// Tiered pricing for extended context (requires beta flag 'context-1m-2025-08-07')
+		// 4.8 inherits the same Bedrock pricing structure as 4.7 - no API breaking changes.
+		// Adaptive thinking is the only supported reasoning mode (same as 4.7).
+		tiers: [
+			{
+				contextWindow: 1_000_000, // 1M tokens with beta flag
+				inputPrice: 10.0, // $10 per million input tokens (>200K context)
+				outputPrice: 37.5, // $37.50 per million output tokens (>200K context)
+				cacheWritesPrice: 12.5, // $12.50 per million tokens (>200K context)
+				cacheReadsPrice: 1.0, // $1.00 per million tokens (>200K context)
+			},
+		],
+	},
+	"anthropic.claude-opus-5": {
+		maxTokens: 8192,
+		contextWindow: 1_000_000, // 1M context window native (no beta header required)
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsReasoningBudget: true,
+		supportsReasoningBinary: true,
+		supportsTemperature: false,
+		inputPrice: 5.0, // $5 per million input tokens
+		outputPrice: 25.0, // $25 per million output tokens
+		cacheWritesPrice: 6.25, // $6.25 per million tokens
+		cacheReadsPrice: 0.5, // $0.50 per million tokens
+		minTokensPerCachePoint: 1024,
+		maxCachePoints: 4,
+		cachableFields: ["system", "messages", "tools"],
+		description: "Claude Opus 5 is Anthropic's most capable model for complex agentic coding and enterprise work.",
+	},
+	"anthropic.claude-fable-5": {
+		maxTokens: 8192,
+		contextWindow: 1_000_000,
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsReasoningBudget: true,
+		supportsReasoningBinary: true,
+		supportsTemperature: false,
+		inputPrice: 10.0,
+		outputPrice: 50.0,
+		cacheWritesPrice: 12.5,
+		cacheReadsPrice: 1.0,
+		minTokensPerCachePoint: 1024,
+		maxCachePoints: 4,
+		cachableFields: ["system", "messages", "tools"],
+		description:
+			"Claude Fable 5 is Anthropic's most capable widely released model for the most demanding reasoning and long-horizon agentic work.",
 	},
 	"anthropic.claude-opus-4-5-20251101-v1:0": {
 		maxTokens: 8192,
@@ -602,6 +628,8 @@ export const BEDROCK_1M_CONTEXT_MODEL_IDS = [
 	"anthropic.claude-sonnet-4-5-20250929-v1:0",
 	"anthropic.claude-sonnet-4-6",
 	"anthropic.claude-opus-4-6-v1",
+	"anthropic.claude-opus-4-7",
+	"anthropic.claude-opus-4-8",
 ] as const
 
 // Amazon Bedrock models that support Global Inference profiles
@@ -609,16 +637,25 @@ export const BEDROCK_1M_CONTEXT_MODEL_IDS = [
 // - Claude Sonnet 4
 // - Claude Sonnet 4.5
 // - Claude Sonnet 4.6
+// - Claude Sonnet 5
 // - Claude Haiku 4.5
 // - Claude Opus 4.5
 // - Claude Opus 4.6
+// - Claude Opus 4.7
+// - Claude Opus 5
+// - Claude Fable 5 (cross-region inference only - can only be used through an inference profile)
 export const BEDROCK_GLOBAL_INFERENCE_MODEL_IDS = [
 	"anthropic.claude-sonnet-4-20250514-v1:0",
 	"anthropic.claude-sonnet-4-5-20250929-v1:0",
 	"anthropic.claude-sonnet-4-6",
+	"anthropic.claude-sonnet-5",
 	"anthropic.claude-haiku-4-5-20251001-v1:0",
 	"anthropic.claude-opus-4-5-20251101-v1:0",
 	"anthropic.claude-opus-4-6-v1",
+	"anthropic.claude-opus-4-7",
+	"anthropic.claude-opus-4-8",
+	"anthropic.claude-opus-5",
+	"anthropic.claude-fable-5",
 ] as const
 
 // Amazon Bedrock Service Tier types

@@ -1,10 +1,10 @@
 // pnpm --filter @roo-code/vscode-webview test src/components/settings/__tests__/SettingsView.spec.tsx
 
-import { render, screen, fireEvent, within } from "@/utils/test-utils"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { renderWithExtensionState, screen, fireEvent, within, waitFor } from "@/utils/test-utils"
+import { act } from "@testing-library/react"
 
 import { vscode } from "@/utils/vscode"
-import { ExtensionStateContextProvider } from "@/context/ExtensionStateContext"
+import { DEFAULT_CHECKPOINT_TIMEOUT_SECONDS } from "@roo-code/types"
 
 import SettingsView from "../SettingsView"
 
@@ -287,32 +287,21 @@ const mockPostMessage = (state: any) => {
 	)
 }
 
-const renderSettingsView = () => {
+const renderSettingsView = (initialState: any = {}) => {
 	const onDone = vi.fn()
-	const queryClient = new QueryClient()
 
-	const result = render(
-		<ExtensionStateContextProvider>
-			<QueryClientProvider client={queryClient}>
-				<SettingsView onDone={onDone} />
-			</QueryClientProvider>
-		</ExtensionStateContextProvider>,
-	)
+	const result = renderWithExtensionState(<SettingsView onDone={onDone} />)
 
 	// Hydrate initial state.
-	mockPostMessage({})
+	act(() => {
+		mockPostMessage(initialState)
+	})
 
 	// Helper function to activate a tab and ensure its content is visible
 	const activateTab = (tabId: string) => {
 		// Skip trying to find and click the tab, just directly render with the target section
 		// This bypasses the actual tab clicking mechanism but ensures the content is shown
-		result.rerender(
-			<ExtensionStateContextProvider>
-				<QueryClientProvider client={queryClient}>
-					<SettingsView onDone={onDone} targetSection={tabId} />
-				</QueryClientProvider>
-			</ExtensionStateContextProvider>,
-		)
+		result.rerender(<SettingsView onDone={onDone} targetSection={tabId} />)
 	}
 
 	// Helper to get elements within the settings content (not the indexing container)
@@ -409,6 +398,65 @@ describe("SettingsView - Sound Settings", () => {
 					soundEnabled: true,
 				}),
 			}),
+		)
+	})
+
+	it("saves the selected chat font size and persists null on reset", () => {
+		const { activateTab, getSettingsContent } = renderSettingsView()
+
+		activateTab("ui")
+
+		const content = getSettingsContent()
+		const slider = within(content).getByTestId("chat-font-size-slider")
+
+		// Pick a size, then Save - the boundary should forward it to the host.
+		fireEvent.change(slider, { target: { value: "18" } })
+		fireEvent.click(screen.getByTestId("save-button"))
+
+		expect(vscode.postMessage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: "updateSettings",
+				updatedSettings: expect.objectContaining({ chatFontSize: 18 }),
+			}),
+		)
+
+		// Reset clears the override; it is persisted as null (not undefined).
+		fireEvent.click(within(getSettingsContent()).getByTestId("chat-font-size-reset"))
+		fireEvent.click(screen.getByTestId("save-button"))
+
+		expect(vscode.postMessage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: "updateSettings",
+				updatedSettings: expect.objectContaining({ chatFontSize: null }),
+			}),
+		)
+	})
+
+	it("saves fallback defaults for checkpoint and terminal settings", async () => {
+		const { activateTab, getSettingsContent } = renderSettingsView({
+			enableCheckpoints: undefined,
+			checkpointTimeout: undefined,
+			terminalShellIntegrationTimeout: undefined,
+			settingsImportedAt: new Date().toISOString(),
+		})
+
+		activateTab("notifications")
+		const content = getSettingsContent()
+		fireEvent.click(await within(content).findByTestId("sound-enabled-checkbox"))
+		fireEvent.click(screen.getByTestId("save-button"))
+
+		await waitFor(() =>
+			expect(vscode.postMessage).toHaveBeenCalledWith(
+				expect.objectContaining({
+					type: "updateSettings",
+					updatedSettings: expect.objectContaining({
+						soundEnabled: true,
+						enableCheckpoints: false,
+						checkpointTimeout: DEFAULT_CHECKPOINT_TIMEOUT_SECONDS,
+						terminalShellIntegrationTimeout: 30_000,
+					}),
+				}),
+			),
 		)
 	})
 
@@ -566,13 +614,13 @@ describe("SettingsView - Allowed Commands", () => {
 		// Verify command was added
 		expect(within(content).getByText("npm test")).toBeInTheDocument()
 
-		// Verify VSCode message was sent
-		expect(vscode.postMessage).toHaveBeenCalledWith({
-			type: "updateSettings",
-			updatedSettings: {
-				allowedCommands: ["npm test"],
-			},
-		})
+		// Adding a command must NOT persist before Save; it only buffers in cachedState.
+		expect(vscode.postMessage).not.toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: "updateSettings",
+				updatedSettings: expect.objectContaining({ allowedCommands: ["npm test"] }),
+			}),
+		)
 	})
 
 	it("removes command from the list", () => {
@@ -600,13 +648,13 @@ describe("SettingsView - Allowed Commands", () => {
 		// Verify command was removed
 		expect(within(content).queryByText("npm test")).not.toBeInTheDocument()
 
-		// Verify VSCode message was sent
-		expect(vscode.postMessage).toHaveBeenLastCalledWith({
-			type: "updateSettings",
-			updatedSettings: {
-				allowedCommands: [],
-			},
-		})
+		// Removing a command must NOT persist before Save; it only buffers in cachedState.
+		expect(vscode.postMessage).not.toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: "updateSettings",
+				updatedSettings: expect.objectContaining({ allowedCommands: expect.anything() }),
+			}),
+		)
 	})
 
 	describe("SettingsView - Tab Navigation", () => {
@@ -712,5 +760,47 @@ describe("SettingsView - Duplicate Commands", () => {
 				}),
 			}),
 		)
+	})
+
+	it("reverts and does not persist allowed commands when discarding unsaved changes", () => {
+		// Render once and get the activateTab helper
+		const { onDone, activateTab, getSettingsContent } = renderSettingsView()
+
+		// Activate the autoApprove tab
+		activateTab("autoApprove")
+
+		const content = getSettingsContent()
+		// Enable always allow execute
+		const executeCheckbox = within(content).getByTestId("always-allow-execute-toggle")
+		fireEvent.click(executeCheckbox)
+
+		// Add a command (buffers into cachedState, must not persist yet)
+		const input = within(content).getByTestId("command-input")
+		fireEvent.change(input, { target: { value: "npm test" } })
+		const addButton = within(content).getByTestId("add-command-button")
+		fireEvent.click(addButton)
+
+		// Verify the command was buffered and rendered before discarding it
+		expect(within(content).getByText("npm test")).toBeInTheDocument()
+
+		// Click Done, which opens the unsaved-changes dialog since a change is detected
+		const doneButton = screen.getByText("settings:common.done")
+		fireEvent.click(doneButton)
+
+		// Confirm discard
+		const discardButton = screen.getByTestId("alert-dialog-action")
+		fireEvent.click(discardButton)
+
+		// Discarding must never persist the buffered command edit
+		expect(vscode.postMessage).not.toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: "updateSettings",
+				updatedSettings: expect.objectContaining({ allowedCommands: ["npm test"] }),
+			}),
+		)
+
+		// The buffered edit must be reverted before leaving Settings
+		expect(within(getSettingsContent()).queryByText("npm test")).not.toBeInTheDocument()
+		expect(onDone).toHaveBeenCalledTimes(1)
 	})
 })

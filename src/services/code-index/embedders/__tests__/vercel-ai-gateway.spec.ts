@@ -3,9 +3,20 @@
 import { VercelAiGatewayEmbedder } from "../vercel-ai-gateway"
 import { OpenAICompatibleEmbedder } from "../openai-compatible"
 
+import { clearAllMocks } from "../../../../test-utils/reset"
+
 // Mock the OpenAICompatibleEmbedder
 vi.mock("../openai-compatible", () => ({
 	OpenAICompatibleEmbedder: vi.fn(),
+}))
+
+// Mock the TelemetryService
+vi.mock("@roo-code/telemetry", () => ({
+	TelemetryService: {
+		instance: {
+			captureEvent: vi.fn(),
+		},
+	},
 }))
 
 const MockedOpenAICompatibleEmbedder = vi.mocked(OpenAICompatibleEmbedder)
@@ -15,12 +26,14 @@ describe("VercelAiGatewayEmbedder", () => {
 	let mockOpenAICompatibleEmbedder: any
 
 	beforeEach(() => {
-		vi.clearAllMocks()
+		clearAllMocks()
 		mockOpenAICompatibleEmbedder = {
 			createEmbeddings: vi.fn(),
 			validateConfiguration: vi.fn(),
 		}
-		MockedOpenAICompatibleEmbedder.mockImplementation(() => mockOpenAICompatibleEmbedder)
+		MockedOpenAICompatibleEmbedder.mockImplementation(function () {
+			return mockOpenAICompatibleEmbedder
+		})
 	})
 
 	describe("constructor", () => {

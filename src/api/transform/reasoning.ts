@@ -17,10 +17,8 @@ export type RooReasoningParams = {
 	effort?: ReasoningEffortExtended
 }
 
-// `{ type: "adaptive" }` is not in the pinned SDK's `BetaThinkingConfigParam`
-// union yet, so it is spelled out here. Models that accept it reject
-// `budget_tokens` with a 400.
-export type AnthropicReasoningParams = BetaThinkingConfigParam | { type: "adaptive" }
+export type AnthropicReasoningParams = BetaThinkingConfigParam
+export type AnthropicProviderReasoningParams = AnthropicReasoningParams | { type: "adaptive" }
 
 export type OpenAiReasoningParams = { reasoning_effort: OpenAI.Chat.ChatCompletionCreateParams["reasoning_effort"] }
 
@@ -40,7 +38,7 @@ export type GeminiReasoningParams = GenerateContentConfig["thinkingConfig"] & {
 export type GetModelReasoningOptions = {
 	model: ModelInfo
 	reasoningBudget: number | undefined
-	reasoningEffort: ReasoningEffortExtended | "disable" | undefined
+	reasoningEffort?: ReasoningEffortExtended | "disable" | undefined
 	settings: ProviderSettings
 }
 
@@ -111,19 +109,19 @@ export const getAnthropicReasoning = ({
 	model,
 	reasoningBudget,
 	settings,
-}: GetModelReasoningOptions): AnthropicReasoningParams | undefined => {
-	// Adaptive-thinking models (Opus 5/4.8/4.7, Sonnet 5, Fable 5) reject a manual
-	// `budget_tokens` allowance; depth is carried by `output_config.effort` instead.
-	// Thinking is on by default server-side, and some of these models also reject
-	// `{ type: "disabled" }`, so the off switch omits the field rather than
-	// sending an explicit disable.
-	if (model.supportsAdaptiveThinking) {
-		return settings.enableReasoningEffort === false ? undefined : { type: "adaptive" }
+}: GetModelReasoningOptions): AnthropicReasoningParams | undefined =>
+	shouldUseReasoningBudget({ model, settings }) ? { type: "enabled", budget_tokens: reasoningBudget! } : undefined
+
+export const getAnthropicProviderReasoning = ({
+	model,
+	reasoningBudget,
+	settings,
+}: GetModelReasoningOptions): AnthropicProviderReasoningParams | undefined => {
+	if (model.supportsReasoningBinary && settings.enableReasoningEffort) {
+		return { type: "adaptive" }
 	}
 
-	return shouldUseReasoningBudget({ model, settings })
-		? { type: "enabled", budget_tokens: reasoningBudget! }
-		: undefined
+	return getAnthropicReasoning({ model, reasoningBudget, settings })
 }
 
 export const getOpenAiReasoning = ({
@@ -131,6 +129,25 @@ export const getOpenAiReasoning = ({
 	reasoningEffort,
 	settings,
 }: GetModelReasoningOptions): OpenAiReasoningParams | undefined => {
+	// A persisted effort from another provider may fall outside this model's
+	// capability array; fall back to the model's default effort (mirrors the
+	// Gemini path) so the request still carries a valid value.
+	const capability = model.supportsReasoningEffort
+	if (
+		settings?.enableReasoningEffort !== false &&
+		Array.isArray(capability) &&
+		model.reasoningEffort &&
+		(capability as ReadonlyArray<string>).includes(model.reasoningEffort) &&
+		settings?.reasoningEffort &&
+		settings.reasoningEffort !== "disable" &&
+		settings.reasoningEffort !== "none" &&
+		!(capability as ReadonlyArray<string>).includes(settings.reasoningEffort)
+	) {
+		return {
+			reasoning_effort: model.reasoningEffort as OpenAI.Chat.ChatCompletionCreateParams["reasoning_effort"],
+		}
+	}
+
 	if (!shouldUseReasoningEffort({ model, settings })) return undefined
 	if (reasoningEffort === "disable" || !reasoningEffort) return undefined
 
@@ -180,5 +197,5 @@ export const getGeminiReasoning = ({
 		return undefined
 	}
 
-	return { thinkingLevel: effortToUse, includeThoughts: true }
+	return { thinkingLevel: effortToUse as unknown as GeminiReasoningParams["thinkingLevel"], includeThoughts: true }
 }

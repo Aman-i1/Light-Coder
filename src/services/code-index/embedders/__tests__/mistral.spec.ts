@@ -3,8 +3,19 @@ import type { MockedClass } from "vitest"
 import { MistralEmbedder } from "../mistral"
 import { OpenAICompatibleEmbedder } from "../openai-compatible"
 
+import { clearAllMocks } from "../../../../test-utils/reset"
+
 // Mock the OpenAICompatibleEmbedder
 vitest.mock("../openai-compatible")
+
+// Mock TelemetryService
+vitest.mock("@roo-code/telemetry", () => ({
+	TelemetryService: {
+		instance: {
+			captureEvent: vitest.fn(),
+		},
+	},
+}))
 
 const MockedOpenAICompatibleEmbedder = OpenAICompatibleEmbedder as MockedClass<typeof OpenAICompatibleEmbedder>
 
@@ -12,7 +23,7 @@ describe("MistralEmbedder", () => {
 	let embedder: MistralEmbedder
 
 	beforeEach(() => {
-		vitest.clearAllMocks()
+		clearAllMocks()
 	})
 
 	describe("constructor", () => {

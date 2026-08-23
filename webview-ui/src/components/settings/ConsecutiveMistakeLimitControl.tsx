@@ -1,5 +1,3 @@
-import { TriangleAlert } from "lucide-react"
-
 import { DEFAULT_CONSECUTIVE_MISTAKE_LIMIT } from "@roo-code/types"
 
 import { useAppTranslation } from "@/i18n/TranslationContext"
@@ -35,9 +33,8 @@ export const ConsecutiveMistakeLimitControl = ({ value, onChange }: ConsecutiveM
 						})}
 			</div>
 			{value === 0 && (
-				<div className="flex items-start gap-1.5 text-sm text-vscode-errorForeground mt-1">
-					<TriangleAlert className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
-					<span>{t("settings:providers.consecutiveMistakeLimit.warning")}</span>
+				<div className="text-sm text-vscode-errorForeground mt-1">
+					{t("settings:providers.consecutiveMistakeLimit.warning")}
 				</div>
 			)}
 		</div>

@@ -57,7 +57,7 @@ describe("RooIgnore Response Formatting", () => {
 			expect(parsed.type).toBe("access_denied")
 			expect(parsed.path).toBe("secrets/api-keys.json")
 			expect(parsed.suggestion).toContain("continue without this file")
-			expect(parsed.suggestion).toContain("update the .lightcoderignore file")
+			expect(parsed.suggestion).toContain("update the .rooignore file")
 		})
 
 		/**
@@ -213,7 +213,7 @@ describe("RooIgnore Response Formatting", () => {
 		/**
 		 * Tests the instructions format
 		 */
-		it("should format .lightcoderignore instructions for the LLM", async () => {
+		it("should format .rooignore instructions for the LLM", async () => {
 			// Create controller
 			const controller = new RooIgnoreController(TEST_CWD)
 			await controller.initialize()
@@ -222,7 +222,7 @@ describe("RooIgnore Response Formatting", () => {
 			const instructions = controller.getInstructions()
 
 			// Verify format and content
-			expect(instructions).toContain("# .lightcoderignore")
+			expect(instructions).toContain("# .rooignore")
 			expect(instructions).toContain(LOCK_TEXT_SYMBOL)
 			expect(instructions).toContain("node_modules")
 			expect(instructions).toContain(".git")
@@ -237,11 +237,11 @@ describe("RooIgnore Response Formatting", () => {
 		/**
 		 * Tests null/undefined case
 		 */
-		it("should return undefined when no .lightcoderignore exists", async () => {
-			// Set up no .lightcoderignore
+		it("should return undefined when no .rooignore exists", async () => {
+			// Set up no .rooignore
 			mockFileExists.mockResolvedValue(false)
 
-			// Create controller without .lightcoderignore
+			// Create controller without .rooignore
 			const controller = new RooIgnoreController(TEST_CWD)
 			await controller.initialize()
 

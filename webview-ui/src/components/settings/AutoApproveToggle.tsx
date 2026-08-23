@@ -13,7 +13,6 @@ type AutoApproveToggles = Pick<
 	| "alwaysAllowSubtasks"
 	| "alwaysAllowExecute"
 	| "alwaysAllowFollowupQuestions"
-	| "alwaysAllowConfigChanges"
 >
 
 export type AutoApproveSetting = keyof AutoApproveToggles
@@ -75,13 +74,6 @@ export const autoApproveSettingsConfig: Record<AutoApproveSetting, AutoApproveCo
 		descriptionKey: "settings:autoApprove.followupQuestions.description",
 		icon: "question",
 		testId: "always-allow-followup-questions-toggle",
-	},
-	alwaysAllowConfigChanges: {
-		key: "alwaysAllowConfigChanges",
-		labelKey: "settings:autoApprove.configChanges.label",
-		descriptionKey: "settings:autoApprove.configChanges.description",
-		icon: "gear",
-		testId: "always-allow-config-changes-toggle",
 	},
 }
 

@@ -1,10 +1,16 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { type ModelRecord, type ExtensionMessage } from "@roo-code/types"
+import { type ModelRecord, type ExtensionMessage, LmStudioModelsMessageType } from "@roo-code/types"
 
 import { vscode } from "@src/utils/vscode"
 
-const getLmStudioModels = async () =>
+export const requestLmStudioModels = (baseUrl?: string) =>
+	vscode.postMessage({
+		type: LmStudioModelsMessageType.requestLmStudioModels,
+		values: typeof baseUrl === "string" ? { baseUrl } : undefined,
+	})
+
+const getLmStudioModels = async (baseUrl?: string) =>
 	new Promise<ModelRecord>((resolve, reject) => {
 		const cleanup = () => {
 			window.removeEventListener("message", handler)
@@ -18,7 +24,7 @@ const getLmStudioModels = async () =>
 		const handler = (event: MessageEvent) => {
 			const message: ExtensionMessage = event.data
 
-			if (message.type === "lmStudioModels") {
+			if (message.type === LmStudioModelsMessageType.lmStudioModels) {
 				clearTimeout(timeout)
 				cleanup()
 
@@ -31,8 +37,11 @@ const getLmStudioModels = async () =>
 		}
 
 		window.addEventListener("message", handler)
-		vscode.postMessage({ type: "requestLmStudioModels" })
+		requestLmStudioModels(baseUrl)
 	})
 
 export const useLmStudioModels = (modelId?: string) =>
-	useQuery({ queryKey: ["lmStudioModels"], queryFn: () => (modelId ? getLmStudioModels() : {}) })
+	useQuery({
+		queryKey: ["lmStudioModels"],
+		queryFn: () => (modelId ? getLmStudioModels() : {}),
+	})

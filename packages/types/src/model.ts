@@ -54,12 +54,33 @@ export const verbosityLevelsSchema = z.enum(verbosityLevels)
 
 export type VerbosityLevel = z.infer<typeof verbosityLevelsSchema>
 
+/** Serialized service tier field used in provider request payloads and responses. */
+export const SERVICE_TIER_KEY = "service_tier"
+
 /**
- * Service tiers (OpenAI Responses API)
+ * Service tiers for the public OpenAI Responses API.
  */
-export const serviceTiers = ["default", "flex", "priority"] as const
+export const OpenAiServiceTier = {
+	Default: "default",
+	Flex: "flex",
+	Priority: "priority",
+} as const
+
+export const serviceTiers = [OpenAiServiceTier.Default, OpenAiServiceTier.Flex, OpenAiServiceTier.Priority] as const
 export const serviceTierSchema = z.enum(serviceTiers)
 export type ServiceTier = z.infer<typeof serviceTierSchema>
+
+/**
+ * Service tiers for Codex requests authenticated through a ChatGPT subscription.
+ */
+export const OpenAiCodexServiceTier = {
+	Default: "default",
+	Priority: "priority",
+} as const
+
+export const openAiCodexServiceTiers = [OpenAiCodexServiceTier.Default, OpenAiCodexServiceTier.Priority] as const
+export const openAiCodexServiceTierSchema = z.enum(openAiCodexServiceTiers)
+export type OpenAiCodexServiceTier = z.infer<typeof openAiCodexServiceTierSchema>
 
 /**
  * ModelParameter
@@ -90,14 +111,14 @@ export const modelInfoSchema = z.object({
 	promptCacheRetention: z.enum(["in_memory", "24h"]).optional(),
 	// Capability flag to indicate whether the model supports an output verbosity parameter
 	supportsVerbosity: z.boolean().optional(),
+	// Capability flag to indicate whether the model exposes a user-configurable max output
+	// tokens control in settings. When set, the settings UI surfaces a slider that persists
+	// `modelMaxTokens`; when the user leaves it unset, the default output clamp is used.
+	supportsMaxTokens: z.boolean().optional(),
 	supportsReasoningBudget: z.boolean().optional(),
-	// Capability flag to indicate whether the model uses Anthropic's adaptive
-	// thinking (`thinking: { type: "adaptive" }`) instead of a manual
-	// `budget_tokens` allowance. Depth is controlled by `output_config.effort`.
-	// `budget_tokens` is rejected with a 400 on these models.
-	supportsAdaptiveThinking: z.boolean().optional(),
 	// Capability flag to indicate whether the model supports simple on/off binary reasoning
 	supportsReasoningBinary: z.boolean().optional(),
+	supportsAdaptiveThinking: z.boolean().optional(),
 	// Capability flag to indicate whether the model supports temperature parameter
 	supportsTemperature: z.boolean().optional(),
 	defaultTemperature: z.number().optional(),
@@ -123,6 +144,7 @@ export const modelInfoSchema = z.object({
 		})
 		.optional(),
 	description: z.string().optional(),
+	displayName: z.string().optional(),
 	// Default effort value for models that support reasoning effort
 	reasoningEffort: reasoningEffortExtendedSchema.optional(),
 	minTokensPerCachePoint: z.number().optional(),
@@ -165,3 +187,18 @@ export type ModelInfo = z.infer<typeof modelInfoSchema>
 export type ModelRecord = Record<string, ModelInfo>
 
 export type RouterModels = Record<DynamicProvider | LocalProvider, ModelRecord>
+
+export const routerModelsMessageTypes = [
+	"flushRouterModels",
+	"requestRouterModels",
+	"routerModels",
+	"singleRouterModelFetchResponse",
+] as const
+
+export const routerModelsMessageTypeSchema = z.enum(routerModelsMessageTypes)
+
+export const RouterModelsMessageType = routerModelsMessageTypeSchema.enum
+
+export type RouterModelsMessageType = z.infer<typeof routerModelsMessageTypeSchema>
+
+export const allRouterModelsProvider = "all" as const

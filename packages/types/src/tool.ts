@@ -45,8 +45,9 @@ export const toolNames = [
 	"run_slash_command",
 	"skill",
 	"generate_image",
-	"manage_config",
 	"custom_tool",
+	"manage_config",
+	"invalid_tool_call",
 ] as const
 
 export const toolNamesSchema = z.enum(toolNames)

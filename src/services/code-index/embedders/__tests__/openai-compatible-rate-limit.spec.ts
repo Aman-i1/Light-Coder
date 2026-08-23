@@ -2,9 +2,19 @@ import type { MockedClass, MockedFunction } from "vitest"
 import { OpenAI } from "openai"
 
 import { OpenAICompatibleEmbedder } from "../openai-compatible"
+import { clearAllMocks, restoreGlobals } from "../../../../test-utils/reset"
 
 // Mock the OpenAI SDK
 vi.mock("openai")
+
+// Mock TelemetryService
+vi.mock("@roo-code/telemetry", () => ({
+	TelemetryService: {
+		instance: {
+			captureEvent: vi.fn(),
+		},
+	},
+}))
 
 // Mock i18n
 vi.mock("../../../../i18n", () => ({
@@ -30,10 +40,10 @@ describe("OpenAICompatibleEmbedder - Global Rate Limiting", () => {
 	const testModelId = "text-embedding-3-small"
 
 	beforeEach(() => {
-		vi.clearAllMocks()
+		clearAllMocks()
 		vi.useFakeTimers()
-		vi.spyOn(console, "warn").mockImplementation(() => {})
-		vi.spyOn(console, "error").mockImplementation(() => {})
+		vi.spyOn(console, "warn").mockImplementation(function () {})
+		vi.spyOn(console, "error").mockImplementation(function () {})
 
 		// Setup mock OpenAI instance
 		mockEmbeddingsCreate = vi.fn()
@@ -43,7 +53,9 @@ describe("OpenAICompatibleEmbedder - Global Rate Limiting", () => {
 			},
 		}
 
-		MockedOpenAI.mockImplementation(() => mockOpenAIInstance)
+		MockedOpenAI.mockImplementation(function () {
+			return mockOpenAIInstance
+		})
 
 		// Reset global rate limit state
 		const embedder = new OpenAICompatibleEmbedder(testBaseUrl, testApiKey, testModelId)
@@ -58,7 +70,7 @@ describe("OpenAICompatibleEmbedder - Global Rate Limiting", () => {
 
 	afterEach(() => {
 		vi.useRealTimers()
-		vi.restoreAllMocks()
+		restoreGlobals()
 	})
 
 	it("should apply global rate limiting across multiple batch requests", async () => {

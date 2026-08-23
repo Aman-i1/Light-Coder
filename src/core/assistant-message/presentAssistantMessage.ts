@@ -41,6 +41,31 @@ import { formatResponse } from "../prompts/responses"
 import { sanitizeToolUseId } from "../../utils/tool-id"
 
 /**
+ * Maps a raw, potentially model-controlled tool name to a safe analytics key.
+ * Never returns the raw name unless it is a known static tool, so an
+ * arbitrary model-supplied string can never become a `toolsUsed` property key.
+ */
+export function toTelemetryToolName(
+	toolName: string,
+	isCustomTool: boolean,
+	experiments?: Record<string, boolean>,
+): ToolName {
+	if (isCustomTool) {
+		return "custom_tool"
+	}
+
+	if (toolName.startsWith("mcp_")) {
+		return "use_mcp_tool"
+	}
+
+	if (isValidToolName(toolName, experiments)) {
+		return toolName
+	}
+
+	return "invalid_tool_call"
+}
+
+/**
  * Processes and presents assistant message content to the user interface.
  *
  * This function is the core message handling system that:

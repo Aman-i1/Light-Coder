@@ -4,20 +4,35 @@ import { BedrockRuntimeClient, InvokeModelCommand } from "@aws-sdk/client-bedroc
 import { BedrockEmbedder } from "../bedrock"
 import { MAX_ITEM_TOKENS, INITIAL_RETRY_DELAY_MS } from "../../constants"
 
+import { clearAllMocks } from "../../../../test-utils/reset"
+
 // Mock the AWS SDK
 vitest.mock("@aws-sdk/client-bedrock-runtime", () => {
 	return {
-		BedrockRuntimeClient: vitest.fn().mockImplementation(() => ({
-			send: vitest.fn(),
-		})),
-		InvokeModelCommand: vitest.fn().mockImplementation((input) => ({
-			input,
-		})),
+		BedrockRuntimeClient: vitest.fn().mockImplementation(function () {
+			return {
+				send: vitest.fn(),
+			}
+		}),
+		InvokeModelCommand: vitest.fn().mockImplementation(function (input) {
+			return {
+				input,
+			}
+		}),
 	}
 })
 vitest.mock("@aws-sdk/credential-providers", () => ({
 	fromEnv: vitest.fn().mockReturnValue(Promise.resolve({})),
 	fromIni: vitest.fn().mockReturnValue(Promise.resolve({})),
+}))
+
+// Mock TelemetryService
+vitest.mock("@roo-code/telemetry", () => ({
+	TelemetryService: {
+		instance: {
+			captureEvent: vitest.fn(),
+		},
+	},
 }))
 
 // Mock i18n
@@ -46,8 +61,8 @@ vitest.mock("../../../../i18n", () => ({
 
 // Mock console methods
 const consoleMocks = {
-	error: vitest.spyOn(console, "error").mockImplementation(() => {}),
-	warn: vitest.spyOn(console, "warn").mockImplementation(() => {}),
+	error: vitest.spyOn(console, "error").mockImplementation(function () {}),
+	warn: vitest.spyOn(console, "warn").mockImplementation(function () {}),
 }
 
 describe("BedrockEmbedder", () => {
@@ -55,7 +70,7 @@ describe("BedrockEmbedder", () => {
 	let mockSend: MockedFunction<any>
 
 	beforeEach(() => {
-		vitest.clearAllMocks()
+		clearAllMocks()
 		consoleMocks.error.mockClear()
 		consoleMocks.warn.mockClear()
 
@@ -63,15 +78,17 @@ describe("BedrockEmbedder", () => {
 
 		// Set up the mock implementation
 		const MockedBedrockRuntimeClient = BedrockRuntimeClient as any
-		MockedBedrockRuntimeClient.mockImplementation(() => ({
-			send: mockSend,
-		}))
+		MockedBedrockRuntimeClient.mockImplementation(function () {
+			return {
+				send: mockSend,
+			}
+		})
 
 		embedder = new BedrockEmbedder("us-east-1", "test-profile", "amazon.titan-embed-text-v2:0")
 	})
 
 	afterEach(() => {
-		vitest.clearAllMocks()
+		clearAllMocks()
 	})
 
 	describe("constructor", () => {
@@ -88,6 +105,14 @@ describe("BedrockEmbedder", () => {
 		it("should use profile for credentials", () => {
 			const profileEmbedder = new BedrockEmbedder("us-west-2", "dev-profile")
 			expect(profileEmbedder).toBeDefined()
+		})
+
+		it("should identify itself as Zoo Code in the AWS client app id", () => {
+			expect(BedrockRuntimeClient).toHaveBeenCalledWith(
+				expect.objectContaining({
+					userAgentAppId: expect.stringMatching(/^ZooCode#/),
+				}),
+			)
 		})
 	})
 

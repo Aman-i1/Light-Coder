@@ -24,7 +24,6 @@ describe("AutoApproveToggle", () => {
 		alwaysAllowSubtasks: false,
 		alwaysAllowExecute: true,
 		alwaysAllowFollowupQuestions: false,
-		alwaysAllowConfigChanges: false,
 		onToggle: mockOnToggle,
 	}
 

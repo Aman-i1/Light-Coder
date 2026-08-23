@@ -1,11 +1,94 @@
+import { z } from "zod"
+
 import type { ModelInfo } from "../model.js"
 
 // https://openai.com/api/pricing/
+export const openAiModelsMessageTypes = ["requestOpenAiModels", "openAiModels"] as const
+
+export const openAiModelsMessageTypeSchema = z.enum(openAiModelsMessageTypes)
+
+export const OpenAiModelsMessageType = openAiModelsMessageTypeSchema.enum
+
+export type OpenAiModelsMessageType = z.infer<typeof openAiModelsMessageTypeSchema>
+
 export type OpenAiNativeModelId = keyof typeof openAiNativeModels
 
-export const openAiNativeDefaultModelId: OpenAiNativeModelId = "gpt-5.1-codex-max"
+export const OPENAI_API_PROTOCOL = "openai"
+export const openAiNativeDefaultModelId: OpenAiNativeModelId = "gpt-5.6-sol"
 
 export const openAiNativeModels = {
+	"gpt-5.6-sol": {
+		maxTokens: 128000,
+		contextWindow: 1_050_000,
+		includedTools: ["apply_patch"],
+		excludedTools: ["apply_diff", "write_to_file"],
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
+		reasoningEffort: "medium",
+		inputPrice: 5.0,
+		outputPrice: 30.0,
+		cacheWritesPrice: 6.25,
+		cacheReadsPrice: 0.5,
+		longContextPricing: {
+			thresholdTokens: 272_000,
+			inputPriceMultiplier: 2,
+			outputPriceMultiplier: 1.5,
+			appliesToServiceTiers: ["default", "flex"],
+		},
+		supportsVerbosity: true,
+		supportsTemperature: false,
+		tiers: [
+			{ name: "flex", contextWindow: 1_050_000, inputPrice: 2.5, outputPrice: 15.0, cacheReadsPrice: 0.25 },
+			{ name: "priority", contextWindow: 1_050_000, inputPrice: 12.5, outputPrice: 75.0, cacheReadsPrice: 1.25 },
+		],
+		description: "GPT-5.6 Sol: OpenAI's flagship model for frontier reasoning, coding, and agentic workflows",
+	},
+	"gpt-5.6-terra": {
+		maxTokens: 128000,
+		contextWindow: 1_050_000,
+		includedTools: ["apply_patch"],
+		excludedTools: ["apply_diff", "write_to_file"],
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
+		reasoningEffort: "medium",
+		inputPrice: 2.5,
+		outputPrice: 15.0,
+		cacheWritesPrice: 3.125,
+		cacheReadsPrice: 0.25,
+		longContextPricing: {
+			thresholdTokens: 272_000,
+			inputPriceMultiplier: 2,
+			outputPriceMultiplier: 1.5,
+			appliesToServiceTiers: ["default", "flex"],
+		},
+		supportsVerbosity: true,
+		supportsTemperature: false,
+		tiers: [
+			{ name: "flex", contextWindow: 1_050_000, inputPrice: 1.25, outputPrice: 7.5, cacheReadsPrice: 0.125 },
+			{ name: "priority", contextWindow: 1_050_000, inputPrice: 6.25, outputPrice: 37.5, cacheReadsPrice: 0.625 },
+		],
+		description: "GPT-5.6 Terra: Balanced everyday model with GPT-5.5-competitive performance at 2x lower cost",
+	},
+	"gpt-5.6-luna": {
+		maxTokens: 128000,
+		contextWindow: 400000,
+		includedTools: ["apply_patch"],
+		excludedTools: ["apply_diff", "write_to_file"],
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
+		reasoningEffort: "medium",
+		inputPrice: 1.0,
+		outputPrice: 6.0,
+		cacheWritesPrice: 1.25,
+		cacheReadsPrice: 0.1,
+		supportsVerbosity: true,
+		supportsTemperature: false,
+		tiers: [{ name: "flex", contextWindow: 400000, inputPrice: 0.5, outputPrice: 3.0, cacheReadsPrice: 0.05 }],
+		description: "GPT-5.6 Luna: The fastest, most affordable member of the GPT-5.6 family",
+	},
 	"gpt-5.1-codex-max": {
 		maxTokens: 128000,
 		contextWindow: 400000,
@@ -24,111 +107,6 @@ export const openAiNativeModels = {
 		description:
 			"GPT-5.1 Codex Max: Our most intelligent coding model optimized for long-horizon, agentic coding tasks",
 	},
-	"gpt-5.6-sol": {
-		maxTokens: 128000,
-		contextWindow: 1_050_000,
-		includedTools: ["apply_patch"],
-		excludedTools: ["apply_diff", "write_to_file"],
-		supportsImages: true,
-		supportsPromptCache: true,
-		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
-		reasoningEffort: "none",
-		// Promotional pricing, available at least through 2026-11-21.
-		inputPrice: 4.0,
-		outputPrice: 20.0,
-		cacheReadsPrice: 0.4,
-		cacheWritesPrice: 5.0,
-		longContextPricing: {
-			thresholdTokens: 272_000,
-			inputPriceMultiplier: 2,
-			outputPriceMultiplier: 1.5,
-			cacheReadsPriceMultiplier: 2,
-			cacheWritesPriceMultiplier: 2,
-			appliesToServiceTiers: ["default", "flex", "priority"],
-		},
-		supportsVerbosity: true,
-		supportsTemperature: false,
-		tiers: [
-			{ name: "flex", contextWindow: 1_050_000, inputPrice: 2.0, outputPrice: 10.0, cacheReadsPrice: 0.2 },
-			{ name: "priority", contextWindow: 1_050_000, inputPrice: 8.0, outputPrice: 40.0, cacheReadsPrice: 0.8 },
-		],
-		description: "GPT-5.6 Sol: Our most capable model for professional work",
-	},
-	"gpt-5.6-terra": {
-		maxTokens: 128000,
-		contextWindow: 1_050_000,
-		includedTools: ["apply_patch"],
-		excludedTools: ["apply_diff", "write_to_file"],
-		supportsImages: true,
-		supportsPromptCache: true,
-		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
-		reasoningEffort: "none",
-		inputPrice: 2.0,
-		outputPrice: 12.0,
-		cacheReadsPrice: 0.2,
-		cacheWritesPrice: 2.5,
-		longContextPricing: {
-			thresholdTokens: 272_000,
-			inputPriceMultiplier: 2,
-			outputPriceMultiplier: 1.5,
-			cacheReadsPriceMultiplier: 2,
-			cacheWritesPriceMultiplier: 2,
-			appliesToServiceTiers: ["default", "flex", "priority"],
-		},
-		supportsVerbosity: true,
-		supportsTemperature: false,
-		tiers: [
-			{ name: "flex", contextWindow: 1_050_000, inputPrice: 1.0, outputPrice: 6.0, cacheReadsPrice: 0.1 },
-			{ name: "priority", contextWindow: 1_050_000, inputPrice: 4.0, outputPrice: 24.0, cacheReadsPrice: 0.4 },
-		],
-		description: "GPT-5.6 Terra: A balanced GPT-5.6 model for everyday coding and agentic work",
-	},
-	"gpt-5.6-luna": {
-		maxTokens: 128000,
-		contextWindow: 1_050_000,
-		includedTools: ["apply_patch"],
-		excludedTools: ["apply_diff", "write_to_file"],
-		supportsImages: true,
-		supportsPromptCache: true,
-		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
-		reasoningEffort: "none",
-		inputPrice: 0.2,
-		outputPrice: 1.2,
-		cacheReadsPrice: 0.02,
-		cacheWritesPrice: 0.25,
-		longContextPricing: {
-			thresholdTokens: 272_000,
-			inputPriceMultiplier: 2,
-			outputPriceMultiplier: 1.5,
-			cacheReadsPriceMultiplier: 2,
-			cacheWritesPriceMultiplier: 2,
-			appliesToServiceTiers: ["default", "flex", "priority"],
-		},
-		supportsVerbosity: true,
-		supportsTemperature: false,
-		tiers: [
-			{ name: "flex", contextWindow: 1_050_000, inputPrice: 0.1, outputPrice: 0.6, cacheReadsPrice: 0.01 },
-			{ name: "priority", contextWindow: 1_050_000, inputPrice: 0.4, outputPrice: 2.4, cacheReadsPrice: 0.04 },
-		],
-		description: "GPT-5.6 Luna: The smallest GPT-5.6 model for high-volume, low-latency tasks",
-	},
-	"gpt-5.6-cyber": {
-		maxTokens: 128000,
-		contextWindow: 1_050_000,
-		includedTools: ["apply_patch"],
-		excludedTools: ["apply_diff", "write_to_file"],
-		supportsImages: true,
-		supportsPromptCache: true,
-		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
-		reasoningEffort: "none",
-		inputPrice: 12.5,
-		outputPrice: 75.0,
-		cacheReadsPrice: 1.25,
-		cacheWritesPrice: 15.625,
-		supportsTemperature: false,
-		// No flex or priority rates published for the cyber models.
-		description: "GPT-5.6 Cyber: Specialized for authorized vulnerability research and defensive security testing",
-	},
 	"gpt-5.5": {
 		maxTokens: 128000,
 		contextWindow: 1_050_000,
@@ -137,7 +115,7 @@ export const openAiNativeModels = {
 		supportsImages: true,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh"],
-		reasoningEffort: "none",
+		reasoningEffort: "medium",
 		inputPrice: 5.0,
 		outputPrice: 30.0,
 		cacheReadsPrice: 0.5,
@@ -153,45 +131,7 @@ export const openAiNativeModels = {
 			{ name: "flex", contextWindow: 1_050_000, inputPrice: 2.5, outputPrice: 15.0, cacheReadsPrice: 0.25 },
 			{ name: "priority", contextWindow: 1_050_000, inputPrice: 12.5, outputPrice: 75.0, cacheReadsPrice: 1.25 },
 		],
-		description: "GPT-5.5: Our most capable model for professional work",
-	},
-	"gpt-5.5-pro": {
-		maxTokens: 128000,
-		contextWindow: 1_050_000,
-		includedTools: ["apply_patch"],
-		excludedTools: ["apply_diff", "write_to_file"],
-		supportsImages: true,
-		// No cached-input rate is published for the pro models.
-		supportsPromptCache: false,
-		// Pro models run at a single, maximal reasoning depth; omitting
-		// `supportsReasoningEffort` hides the (inapplicable) effort selector.
-		reasoningEffort: "high",
-		inputPrice: 30.0,
-		outputPrice: 180.0,
-		longContextPricing: {
-			thresholdTokens: 272_000,
-			inputPriceMultiplier: 2,
-			outputPriceMultiplier: 1.5,
-			appliesToServiceTiers: ["default", "flex"],
-		},
-		supportsTemperature: false,
-		tiers: [{ name: "flex", contextWindow: 1_050_000, inputPrice: 15.0, outputPrice: 90.0 }],
-		description: "GPT-5.5 Pro: Extended reasoning for the hardest problems",
-	},
-	"gpt-5.5-cyber": {
-		maxTokens: 128000,
-		contextWindow: 1_050_000,
-		includedTools: ["apply_patch"],
-		excludedTools: ["apply_diff", "write_to_file"],
-		supportsImages: true,
-		supportsPromptCache: true,
-		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh"],
-		reasoningEffort: "none",
-		inputPrice: 12.5,
-		outputPrice: 75.0,
-		cacheReadsPrice: 1.25,
-		supportsTemperature: false,
-		description: "GPT-5.5 Cyber: Specialized for authorized vulnerability research and defensive security testing",
+		description: "GPT-5.5: A new class of intelligence for coding and professional work",
 	},
 	"gpt-5.4": {
 		maxTokens: 128000,
@@ -256,27 +196,6 @@ export const openAiNativeModels = {
 		tiers: [{ name: "flex", contextWindow: 400000, inputPrice: 0.1, outputPrice: 0.625, cacheReadsPrice: 0.01 }],
 		description: "GPT-5.4 Nano: The smallest GPT-5.4 model for high-volume, low-latency tasks",
 	},
-	"gpt-5.4-pro": {
-		maxTokens: 128000,
-		contextWindow: 1_050_000,
-		includedTools: ["apply_patch"],
-		excludedTools: ["apply_diff", "write_to_file"],
-		supportsImages: true,
-		// No cached-input rate is published for the pro models.
-		supportsPromptCache: false,
-		reasoningEffort: "high",
-		inputPrice: 30.0,
-		outputPrice: 180.0,
-		longContextPricing: {
-			thresholdTokens: 272_000,
-			inputPriceMultiplier: 2,
-			outputPriceMultiplier: 1.5,
-			appliesToServiceTiers: ["default", "flex"],
-		},
-		supportsTemperature: false,
-		tiers: [{ name: "flex", contextWindow: 1_050_000, inputPrice: 15.0, outputPrice: 90.0 }],
-		description: "GPT-5.4 Pro: Extended reasoning for the hardest problems",
-	},
 	"gpt-5.2": {
 		maxTokens: 128000,
 		contextWindow: 400000,
@@ -297,20 +216,6 @@ export const openAiNativeModels = {
 			{ name: "priority", contextWindow: 400000, inputPrice: 3.5, outputPrice: 28.0, cacheReadsPrice: 0.35 },
 		],
 		description: "GPT-5.2: Our flagship model for coding and agentic tasks across industries",
-	},
-	"gpt-5.2-pro": {
-		maxTokens: 128000,
-		contextWindow: 400000,
-		includedTools: ["apply_patch"],
-		excludedTools: ["apply_diff", "write_to_file"],
-		supportsImages: true,
-		// No cached-input rate is published for the pro models.
-		supportsPromptCache: false,
-		reasoningEffort: "high",
-		inputPrice: 21.0,
-		outputPrice: 168.0,
-		supportsTemperature: false,
-		description: "GPT-5.2 Pro: Extended reasoning for the hardest problems",
 	},
 	"gpt-5.2-codex": {
 		maxTokens: 128000,
@@ -466,31 +371,6 @@ export const openAiNativeModels = {
 		],
 		description: "GPT-5 Mini: A faster, more cost-efficient version of GPT-5 for well-defined tasks",
 	},
-	"gpt-5-pro": {
-		maxTokens: 128000,
-		contextWindow: 400000,
-		includedTools: ["apply_patch"],
-		excludedTools: ["apply_diff", "write_to_file"],
-		supportsImages: true,
-		// No cached-input rate is published for the pro models.
-		supportsPromptCache: false,
-		reasoningEffort: "high",
-		inputPrice: 15.0,
-		outputPrice: 120.0,
-		supportsTemperature: false,
-		description: "GPT-5 Pro: Extended reasoning for the hardest problems",
-	},
-	"gpt-5-search-api": {
-		maxTokens: 128000,
-		contextWindow: 400000,
-		supportsImages: true,
-		supportsPromptCache: true,
-		inputPrice: 1.25,
-		outputPrice: 10.0,
-		cacheReadsPrice: 0.125,
-		supportsTemperature: false,
-		description: "GPT-5 Search API: A GPT-5 variant specialized for web search grounded answers",
-	},
 	"gpt-5-codex": {
 		maxTokens: 128000,
 		contextWindow: 400000,
@@ -619,17 +499,6 @@ export const openAiNativeModels = {
 		reasoningEffort: "low",
 		supportsTemperature: false,
 	},
-	"o3-pro": {
-		maxTokens: 100_000,
-		contextWindow: 200_000,
-		supportsImages: true,
-		// No cached-input rate is published for the pro models.
-		supportsPromptCache: false,
-		inputPrice: 20.0,
-		outputPrice: 80.0,
-		reasoningEffort: "high",
-		supportsTemperature: false,
-	},
 	"o4-mini": {
 		maxTokens: 100_000,
 		contextWindow: 200_000,
@@ -710,16 +579,6 @@ export const openAiNativeModels = {
 		inputPrice: 15,
 		outputPrice: 60,
 		cacheReadsPrice: 7.5,
-		supportsTemperature: false,
-	},
-	"o1-pro": {
-		maxTokens: 100_000,
-		contextWindow: 200_000,
-		supportsImages: true,
-		// No cached-input rate is published for the pro models.
-		supportsPromptCache: false,
-		inputPrice: 150,
-		outputPrice: 600,
 		supportsTemperature: false,
 	},
 	"o1-preview": {
@@ -856,3 +715,34 @@ export const azureOpenAiDefaultApiVersion = "2024-08-01-preview"
 export const OPENAI_NATIVE_DEFAULT_TEMPERATURE = 0
 
 export const OPENAI_AZURE_AI_INFERENCE_PATH = "/models/chat/completions"
+
+/**
+ * Returns true when the base URL belongs to Azure AI Inference.
+ * These endpoints use the regular OpenAI client and expect a model identifier,
+ * even when the Azure compatibility flag is enabled.
+ */
+export function isAzureAiInferenceBaseUrl(baseUrl?: string): boolean {
+	try {
+		const host = new URL(baseUrl ?? "").host
+		return host.endsWith(".services.ai.azure.com")
+	} catch {
+		return false
+	}
+}
+
+/**
+ * Returns true when the base URL and/or flag indicate an Azure OpenAI endpoint.
+ * Azure AI Inference endpoints (*.services.ai.azure.com) return false - the
+ * backend routes those through the plain OpenAI client, not AzureOpenAI.
+ */
+export function isAzureOpenAiBaseUrl(baseUrl?: string, useAzure?: boolean): boolean {
+	if (isAzureAiInferenceBaseUrl(baseUrl)) return false
+	if (useAzure) return true
+
+	try {
+		const host = new URL(baseUrl ?? "").host
+		return host === "azure.com" || host.endsWith(".azure.com")
+	} catch {
+		return false
+	}
+}

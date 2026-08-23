@@ -1,18 +1,21 @@
 import { ProviderSettings, ClineMessage } from "@roo-code/types"
+import { TelemetryService } from "@roo-code/telemetry"
 
 import { MessageEnhancer } from "../messageEnhancer"
 import * as singleCompletionHandlerModule from "../../../utils/single-completion-handler"
 import { ProviderSettingsManager } from "../../config/ProviderSettingsManager"
+import { providerIdentifiers } from "@roo-code/types/provider-identifiers"
 
 // Mock dependencies
 vi.mock("../../../utils/single-completion-handler")
+vi.mock("@roo-code/telemetry")
 
 describe("MessageEnhancer", () => {
 	let mockProviderSettingsManager: ProviderSettingsManager
-	let mockSingleCompletionHandler: ReturnType<typeof vi.fn>
+	let mockSingleCompletionHandler: ReturnType<typeof vi.fn<(config: any, prompt: string) => Promise<string>>>
 
 	const mockApiConfiguration: ProviderSettings = {
-		apiProvider: "openai",
+		apiProvider: providerIdentifiers.openai,
 		apiKey: "test-key",
 		apiModelId: "gpt-4",
 	}
@@ -30,15 +33,27 @@ describe("MessageEnhancer", () => {
 		mockProviderSettingsManager = {
 			getProfile: vi.fn().mockResolvedValue({
 				name: "Enhancement Config",
-				apiProvider: "anthropic",
+				apiProvider: providerIdentifiers.anthropic,
 				apiKey: "enhancement-key",
 				apiModelId: "claude-3",
 			}),
 		} as any
 
 		// Mock single completion handler
-		mockSingleCompletionHandler = vi.fn().mockResolvedValue("Enhanced prompt text")
+		mockSingleCompletionHandler = vi
+			.fn<(config: any, prompt: string) => Promise<string>>()
+			.mockResolvedValue("Enhanced prompt text")
 		vi.mocked(singleCompletionHandlerModule).singleCompletionHandler = mockSingleCompletionHandler
+
+		// Mock TelemetryService
+		vi.mocked(TelemetryService).hasInstance = vi.fn().mockReturnValue(true)
+		// Mock the instance getter
+		Object.defineProperty(TelemetryService, "instance", {
+			get: vi.fn().mockReturnValue({
+				capturePromptEnhanced: vi.fn(),
+			}),
+			configurable: true,
+		})
 	})
 
 	afterEach(() => {
@@ -80,7 +95,7 @@ describe("MessageEnhancer", () => {
 
 			// Verify the enhancement config was used instead of default
 			const expectedConfig = {
-				apiProvider: "anthropic",
+				apiProvider: providerIdentifiers.anthropic,
 				apiKey: "enhancement-key",
 				apiModelId: "claude-3",
 			}
@@ -244,6 +259,52 @@ describe("MessageEnhancer", () => {
 		})
 	})
 
+	describe("captureTelemetry", () => {
+		it("should capture telemetry when TelemetryService is available", () => {
+			const mockTaskId = "task-123"
+			const mockCaptureEvent = vi.fn()
+			vi.mocked(TelemetryService.instance).captureEvent = mockCaptureEvent
+
+			MessageEnhancer.captureTelemetry(mockTaskId, true)
+
+			expect(TelemetryService.hasInstance).toHaveBeenCalled()
+			expect(mockCaptureEvent).toHaveBeenCalledWith(expect.any(String), {
+				taskId: mockTaskId,
+				includeTaskHistory: true,
+			})
+		})
+
+		it("should handle missing TelemetryService gracefully", () => {
+			vi.mocked(TelemetryService).hasInstance = vi.fn().mockReturnValue(false)
+
+			// Should not throw
+			expect(() => MessageEnhancer.captureTelemetry("task-123", true)).not.toThrow()
+		})
+
+		it("should work without task ID", () => {
+			const mockCaptureEvent = vi.fn()
+			vi.mocked(TelemetryService.instance).captureEvent = mockCaptureEvent
+
+			MessageEnhancer.captureTelemetry(undefined, false)
+
+			expect(mockCaptureEvent).toHaveBeenCalledWith(expect.any(String), {
+				includeTaskHistory: false,
+			})
+		})
+
+		it("should default includeTaskHistory to false when not provided", () => {
+			const mockCaptureEvent = vi.fn()
+			vi.mocked(TelemetryService.instance).captureEvent = mockCaptureEvent
+
+			MessageEnhancer.captureTelemetry("task-123")
+
+			expect(mockCaptureEvent).toHaveBeenCalledWith(expect.any(String), {
+				taskId: "task-123",
+				includeTaskHistory: false,
+			})
+		})
+	})
+
 	describe("extractTaskHistory", () => {
 		it("should filter and format messages correctly", () => {
 			const messages: ClineMessage[] = [
@@ -266,7 +327,7 @@ describe("MessageEnhancer", () => {
 		})
 
 		it("should handle malformed messages gracefully", () => {
-			const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+			const consoleSpy = vi.spyOn(console, "error").mockImplementation(function () {})
 
 			// Create messages that will cause errors when accessed
 			const malformedMessages = [
@@ -287,7 +348,7 @@ describe("MessageEnhancer", () => {
 		})
 
 		it("should handle messages with circular references", () => {
-			const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+			const consoleSpy = vi.spyOn(console, "error").mockImplementation(function () {})
 
 			// Create a message with circular reference
 			const circularMessage: any = { type: "ask", text: "Test" }

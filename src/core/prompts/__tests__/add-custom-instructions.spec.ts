@@ -33,10 +33,6 @@ vi.mock("os", () => ({
 	userInfo: () => ({ username: "test", uid: 1000, gid: 1000, shell: "/bin/bash", homedir: "/home/user" }),
 }))
 
-vi.mock("default-shell", () => ({
-	default: "/bin/zsh",
-}))
-
 vi.mock("os-name", () => ({
 	default: () => "Linux",
 }))
@@ -130,11 +126,13 @@ vi.mock("vscode", () => ({
 	window: {
 		activeTextEditor: undefined,
 	},
-	EventEmitter: vi.fn().mockImplementation(() => ({
-		event: vi.fn(),
-		fire: vi.fn(),
-		dispose: vi.fn(),
-	})),
+	EventEmitter: vi.fn().mockImplementation(function () {
+		return {
+			event: vi.fn(),
+			fire: vi.fn(),
+			dispose: vi.fn(),
+		}
+	}),
 }))
 
 vi.mock("../../../utils/shell", () => ({
@@ -238,7 +236,7 @@ describe("addCustomInstructions", () => {
 		expect(prompt).toMatchFileSnapshot("./__snapshots__/add-custom-instructions/ask-mode-prompt.snap")
 	})
 
-	it("should exclude MCP server creation info when disabled", async () => {
+	it("should generate the prompt when the MCP hub has no servers", async () => {
 		const mockMcpHub = createMockMcpHub(false)
 
 		const prompt = await SYSTEM_PROMPT(
@@ -257,8 +255,7 @@ describe("addCustomInstructions", () => {
 			undefined, // partialReadsEnabled
 		)
 
-		expect(prompt).not.toContain("Creating an MCP Server")
-		expect(prompt).toMatchFileSnapshot("./__snapshots__/add-custom-instructions/mcp-server-creation-disabled.snap")
+		expect(prompt).toMatchFileSnapshot("./__snapshots__/add-custom-instructions/no-mcp-servers.snap")
 	})
 
 	it("should prioritize mode-specific rules for code mode", async () => {

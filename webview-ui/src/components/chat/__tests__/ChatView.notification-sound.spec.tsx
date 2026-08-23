@@ -1,10 +1,7 @@
 // npx vitest run src/components/chat/__tests__/ChatView.notification-sound.spec.tsx
 
 import React from "react"
-import { render, waitFor } from "@/utils/test-utils"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-
-import { ExtensionStateContextProvider } from "@src/context/ExtensionStateContext"
+import { renderWithExtensionState, waitFor } from "@/utils/test-utils"
 
 import ChatView, { ChatViewProps } from "../ChatView"
 
@@ -77,13 +74,6 @@ vi.mock("../Announcement", () => ({
 	},
 }))
 
-// Mock DismissibleUpsell component
-vi.mock("@/components/common/DismissibleUpsell", () => ({
-	default: function MockDismissibleUpsell({ children }: { children: React.ReactNode }) {
-		return <div data-testid="dismissible-upsell">{children}</div>
-	},
-}))
-
 // Mock QueuedMessages component
 vi.mock("../QueuedMessages", () => ({
 	QueuedMessages: function MockQueuedMessages({
@@ -123,6 +113,13 @@ vi.mock("@src/components/welcome/RooTips", () => ({
 vi.mock("@src/components/welcome/RooHero", () => ({
 	default: function MockRooHero() {
 		return <div data-testid="roo-hero">Hero content</div>
+	},
+}))
+
+// Mock TelemetryBanner component
+vi.mock("../common/TelemetryBanner", () => ({
+	default: function MockTelemetryBanner() {
+		return null // Don't render anything to avoid interference
 	},
 }))
 
@@ -242,6 +239,7 @@ const mockPostMessage = (state: Partial<ExtensionState>) => {
 				taskHistory: [],
 				shouldShowAnnouncement: false,
 				cloudIsAuthenticated: false,
+				telemetrySetting: "enabled",
 				messageQueue: [],
 				...state,
 			},
@@ -256,16 +254,8 @@ const defaultProps: ChatViewProps = {
 	hideAnnouncement: () => {},
 }
 
-const queryClient = new QueryClient()
-
 const renderChatView = (props: Partial<ChatViewProps> = {}) => {
-	return render(
-		<ExtensionStateContextProvider>
-			<QueryClientProvider client={queryClient}>
-				<ChatView {...defaultProps} {...props} />
-			</QueryClientProvider>
-		</ExtensionStateContextProvider>,
-	)
+	return renderWithExtensionState(<ChatView {...defaultProps} {...props} />)
 }
 
 describe("ChatView - Notification Sound with Queued Messages", () => {

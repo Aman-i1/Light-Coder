@@ -2,12 +2,7 @@ import { safeWriteJson } from "../../utils/safeWriteJson"
 import * as path from "path"
 import * as os from "os"
 import * as fs from "fs/promises"
-import {
-	getRooDirectoriesForCwd,
-	getGlobalRooDirectory,
-	getProjectRooDirectoryForCwd,
-} from "../../services/roo-config/index.js"
-import { CONFIG_DIR_NAME } from "../../shared/configPaths"
+import { getRooDirectoriesForCwd } from "../../services/roo-config/index.js"
 import pWaitFor from "p-wait-for"
 import * as vscode from "vscode"
 
@@ -15,19 +10,34 @@ import {
 	type Language,
 	type GlobalState,
 	type ClineMessage,
+	type TelemetrySetting,
+	type UserSettingsConfig,
 	type ModelRecord,
 	type Command as SlashCommand,
 	type WebviewMessage,
 	type EditQueuedMessagePayload,
+	TelemetryEventName,
 	RooCodeSettings,
 	ExperimentId,
 	checkoutDiffPayloadSchema,
 	checkoutRestorePayloadSchema,
+	getCompletionCheckpoint,
+	providerIdentifiers,
+	retiredProviderIdentifiers,
+	LmStudioModelsMessageType,
+	OllamaModelsMessageType,
+	OpenAiModelsMessageType,
+	RouterModelsMessageType,
+	VsCodeLmModelsMessageType,
+	isTelemetryOptedIn,
 } from "@roo-code/types"
 import { customToolRegistry } from "@roo-code/core"
+import { CloudService } from "@roo-code/cloud"
+import { TelemetryService } from "@roo-code/telemetry"
 
 import { type ApiMessage } from "../task-persistence/apiMessages"
 import { saveTaskMessages } from "../task-persistence"
+import { importRooTaskHistory } from "../task-persistence/importRooTaskHistory"
 
 import { ClineProvider } from "./ClineProvider"
 import { handleCheckpointRestoreOperation } from "./checkpointRestoreHandler"
@@ -40,6 +50,13 @@ import {
 	handleUpdateSkillModes,
 	handleOpenSkillFile,
 } from "./skillsMessageHandler"
+import {
+	handleRequestRules,
+	handleCreateRule,
+	handleDeleteRule,
+	handleOpenRuleFile,
+	handleOpenRulesDirectory,
+} from "./rulesMessageHandler"
 import { changeLanguage, t } from "../../i18n"
 import { Package } from "../../shared/package"
 import { type RouterName, toRouterName } from "../../shared/api"
@@ -47,8 +64,10 @@ import { MessageEnhancer } from "./messageEnhancer"
 
 import { CodeIndexManager } from "../../services/code-index/manager"
 import { checkExistKey } from "../../shared/checkExistApiConfig"
+import { getRouterRemovalMessage, getRouterUnavailableSignInMessage } from "../config/routerRemoval"
 import { experimentDefault } from "../../shared/experiments"
 import { Terminal } from "../../integrations/terminal/Terminal"
+import { TerminalRegistry } from "../../integrations/terminal/TerminalRegistry"
 import { openFile } from "../../integrations/misc/open-file"
 import { openImage, saveImage } from "../../integrations/misc/image-handler"
 import { selectImages } from "../../integrations/misc/process-images"
@@ -71,9 +90,20 @@ import { GetModelsOptions } from "../../shared/api"
 import { generateSystemPrompt } from "./generateSystemPrompt"
 import { resolveDefaultSaveUri, saveLastExportPath } from "../../utils/export"
 import { getCommand } from "../../utils/commands"
+import { getLMStudioModels } from "../../api/providers/fetchers/lmstudio"
 
 const ALLOWED_VSCODE_SETTINGS = new Set(["terminal.integrated.inheritEnv"])
 
+// Serializes handling of "telemetrySetting" messages. Each invocation reads the previous
+// setting, awaits a persistence write, then applies the new live telemetry state -- with no
+// serialization, two rapid messages (e.g. a fast toggle) can interleave across those awaits:
+// each invocation captures its own isOptedIn in a closure, so whichever invocation's tail end
+// (TelemetryService.instance.updateTelemetryState) happens to resolve *last* wins, regardless
+// of which message the user sent last. Chaining onto this promise ensures a given invocation's
+// entire read-write-apply sequence completes before the next one starts.
+let telemetrySettingQueue: Promise<void> = Promise.resolve()
+
+import { MarketplaceManager, MarketplaceItemType } from "../../services/marketplace"
 import { setPendingTodoList } from "../tools/UpdateTodoListTool"
 import {
 	handleListWorktrees,
@@ -88,7 +118,11 @@ import {
 	handleCheckoutBranch,
 } from "./worktree"
 
-export const webviewMessageHandler = async (provider: ClineProvider, message: WebviewMessage) => {
+export const webviewMessageHandler = async (
+	provider: ClineProvider,
+	message: WebviewMessage,
+	marketplaceManager?: MarketplaceManager,
+) => {
 	// Utility functions provided for concise get/update of global state via contextProxy API.
 	const getGlobalState = <K extends keyof GlobalState>(key: K) => provider.contextProxy.getValue(key)
 	const updateGlobalState = async <K extends keyof GlobalState>(key: K, value: GlobalState[K]) =>
@@ -96,6 +130,16 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 
 	const getCurrentCwd = () => {
 		return provider.getCurrentTask()?.cwd || provider.cwd
+	}
+
+	const isCloudServiceAvailable = () => CloudService.hasInstance()
+
+	const showCloudUnavailableMessage = () => {
+		vscode.window.showInformationMessage(getRouterUnavailableSignInMessage())
+	}
+
+	const resolveCompletionCheckpoint = (currentCline: { clineMessages: ClineMessage[] }) => {
+		return getCompletionCheckpoint(currentCline.clineMessages)
 	}
 
 	const getCurrentMode = async (): Promise<string> => {
@@ -530,22 +574,31 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 	}
 
 	switch (message.type) {
+		case "themeFixtureProbeResponse":
+			if (process.env.ROO_CODE_THEME_FIXTURE_PROBE === "1" && message.requestId && message.themeFixture) {
+				provider.resolveWebviewThemeFixtureProbe(message.requestId, message.themeFixture)
+			}
+			break
 		case "webviewDidLaunch":
 			// Load custom modes first
 			const customModes = await provider.customModesManager.getCustomModes()
 			await updateGlobalState("customModes", customModes)
 
-			provider.postStateToWebview()
-			provider.workspaceTracker?.initializeFilePaths() // Don't await.
+			await provider.postStateToWebview()
+			void provider.workspaceTracker
+				?.initializeFilePaths()
+				.catch((err) => provider.log(`Workspace initialization error: ${err}`)) // Don't await.
 
-			getTheme().then((theme) => provider.postMessageToWebview({ type: "theme", text: JSON.stringify(theme) }))
+			await getTheme().then((theme) =>
+				provider.postMessageToWebview({ type: "theme", text: JSON.stringify(theme) }),
+			)
 
 			// If MCP Hub is already initialized, update the webview with
 			// current server list.
 			const mcpHub = provider.getMcpHub()
 
 			if (mcpHub) {
-				provider.postMessageToWebview({ type: "mcpServers", mcpServers: mcpHub.getAllServers() })
+				await provider.postMessageToWebview({ type: "mcpServers", mcpServers: mcpHub.getAllServers() })
 			}
 
 			provider.providerSettingsManager
@@ -601,6 +654,38 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 					),
 				)
 
+			// Telemetry is on by disclosed default: "unset" (no choice made yet) leaves that
+			// default in effect, same as "enabled". Only an explicit "disabled" opts out.
+			// vscode.env.isTelemetryEnabled is ANDed in (matching extension.ts's
+			// onDidChangeTelemetryEnabled listener) so a webview reload can't re-enable
+			// telemetry while VS Code's global toggle is off.
+			//
+			// Read the setting synchronously via getGlobalState (same as the "telemetrySetting"
+			// handler below) rather than awaiting provider.getStateToPostToWebview() -- that
+			// async gap let this continuation resolve after a concurrent "telemetrySetting"
+			// message's queued update and clobber it with a stale value, the same interleaving
+			// class of bug telemetrySettingQueue exists to prevent. Routing through the queue
+			// here too means webviewDidLaunch can't race a concurrent telemetrySetting message
+			// either.
+			telemetrySettingQueue = telemetrySettingQueue
+				.catch(() => undefined)
+				.then(async () => {
+					if (!TelemetryService.hasInstance()) {
+						return
+					}
+
+					const telemetrySetting = getGlobalState("telemetrySetting") || "unset"
+					TelemetryService.instance.updateTelemetryState(
+						isTelemetryOptedIn(telemetrySetting) && vscode.env.isTelemetryEnabled,
+					)
+				})
+
+			await telemetrySettingQueue.catch((error) =>
+				provider.log(
+					`Error initializing telemetry state on launch: ${error instanceof Error ? error.message : String(error)}`,
+				),
+			)
+
 			provider.isViewLaunched = true
 			break
 		case "newTask":
@@ -642,6 +727,24 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 
 		case "updateSettings":
 			if (message.updatedSettings) {
+				if (message.updatedSettings.destructiveCommandGuardEnabled === true) {
+					try {
+						const { ensureDcgInstalled } = await import("../../services/destructive-command-guard")
+						const binaryPath = await ensureDcgInstalled(provider.context.globalStorageUri.fsPath)
+						if (!binaryPath) {
+							message.updatedSettings.destructiveCommandGuardEnabled = false
+							vscode.window.showErrorMessage(t("common:errors.destructiveCommandGuard.unavailable"))
+						}
+					} catch (error) {
+						message.updatedSettings.destructiveCommandGuardEnabled = false
+						vscode.window.showErrorMessage(
+							t("common:errors.destructiveCommandGuard.enableFailed", {
+								error: error instanceof Error ? error.message : String(error),
+							}),
+						)
+					}
+				}
+
 				for (const [key, value] of Object.entries(message.updatedSettings)) {
 					let newValue = value
 
@@ -668,6 +771,17 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 						await vscode.workspace
 							.getConfiguration(Package.name)
 							.update("deniedCommands", newValue, vscode.ConfigurationTarget.Global)
+					} else if (key === "allowedReadFiles" || key === "allowedWriteFiles") {
+						const patterns = value ?? []
+
+						// Blank lines, which the textarea editor produces freely,
+						// name no file and are dropped here. Patterns are
+						// otherwise not `.trim()`ed: leading whitespace is
+						// significant in gitignore syntax, and trailing
+						// whitespace has to be escaped by the user to be kept.
+						newValue = Array.isArray(patterns)
+							? patterns.filter((pattern) => typeof pattern === "string" && pattern.trim().length > 0)
+							: []
 					} else if (key === "ttsEnabled") {
 						newValue = value ?? true
 						setTtsEnabled(newValue as boolean)
@@ -706,6 +820,17 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 						if (value !== undefined) {
 							Terminal.setTerminalZdotdir(value as boolean)
 						}
+					} else if (key === "terminalProfile") {
+						const previousProfile = Terminal.getTerminalProfile()
+						Terminal.setTerminalProfile(typeof value === "string" ? value : undefined)
+						newValue = Terminal.getTerminalProfile()
+
+						if (newValue !== previousProfile) {
+							// Discard idle terminals so the next command gets a fresh
+							// terminal using the new profile's shell instead of reusing
+							// a stale one from the previous profile.
+							TerminalRegistry.closeIdleTerminals()
+						}
 					} else if (key === "execaShellPath") {
 						Terminal.setExecaShellPath(value as string | undefined)
 					} else if (key === "mcpEnabled") {
@@ -740,7 +865,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 
 		case "terminalOperation":
 			if (message.terminalOperation) {
-				provider.getCurrentTask()?.handleTerminalOperation(message.terminalOperation)
+				await provider.getCurrentTask()?.handleTerminalOperation(message.terminalOperation)
 			}
 			break
 		case "clearTask":
@@ -766,17 +891,36 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 		case "exportCurrentTask":
 			const currentTaskId = provider.getCurrentTask()?.taskId
 			if (currentTaskId) {
-				provider.exportTaskWithId(currentTaskId)
+				await provider.exportTaskWithId(currentTaskId)
 			}
 			break
+		case "shareCurrentTask":
+			const shareTaskId = provider.getCurrentTask()?.taskId
+
+			if (!shareTaskId) {
+				vscode.window.showErrorMessage(t("common:errors.share_no_active_task"))
+				break
+			}
+
+			vscode.window.showErrorMessage(t("common:errors.share_not_enabled"))
+			break
 		case "showTaskWithId":
-			provider.showTaskWithId(message.text!)
+			await provider.showTaskWithId(message.text!)
 			break
 		case "condenseTaskContextRequest":
-			provider.condenseTaskContext(message.text!)
+			await provider.condenseTaskContext(message.text!)
 			break
 		case "deleteTaskWithId":
-			provider.deleteTaskWithId(message.text!)
+			await provider.deleteTaskWithId(message.text!)
+			break
+		case "abandonSubtaskWithId":
+			provider
+				.abandonSubtask(message.text!)
+				.catch((error) =>
+					provider.log(
+						`[abandonSubtaskWithId] Failed: ${error instanceof Error ? error.message : String(error)}`,
+					),
+				)
 			break
 		case "deleteMultipleTasksWithIds": {
 			const ids = message.ids
@@ -823,7 +967,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			break
 		}
 		case "exportTaskWithId":
-			provider.exportTaskWithId(message.text!)
+			await provider.exportTaskWithId(message.text!)
 			break
 		case "getTaskWithAggregatedCosts": {
 			try {
@@ -861,6 +1005,91 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 
 			break
 		}
+		case "importRooHistory": {
+			let latestProgress = {
+				copiedFileCount: 0,
+				totalFileCount: 0,
+				importedTaskCount: 0,
+				totalTaskCount: 0,
+			}
+
+			try {
+				await provider.postMessageToWebview({
+					type: "rooHistoryImportProgress",
+					rooHistoryImportProgress: {
+						status: "starting",
+						...latestProgress,
+					},
+				})
+
+				const result = await importRooTaskHistory(
+					provider.contextProxy.globalStorageUri.fsPath,
+					async (progress) => {
+						latestProgress = progress
+						await provider.postMessageToWebview({
+							type: "rooHistoryImportProgress",
+							rooHistoryImportProgress: {
+								status: "copying",
+								...progress,
+							},
+						})
+					},
+				)
+
+				if (result.foundTaskCount === 0) {
+					await provider.postMessageToWebview({
+						type: "rooHistoryImportProgress",
+						rooHistoryImportProgress: {
+							status: "finished",
+							...latestProgress,
+						},
+					})
+					vscode.window.showWarningMessage(
+						t("common:warnings.rooHistoryImport.nothingFound", { domain: result.rooExtensionDomain }),
+					)
+					break
+				}
+
+				// Refresh history whenever Roo tasks were found - even if all already existed -
+				// so a retry after a partial-copy failure still reconciles the store.
+				await provider.taskHistoryStore.invalidateAll()
+				await provider.taskHistoryStore.reconcile()
+				await provider.postStateToWebview()
+				await provider.postMessageToWebview({
+					type: "rooHistoryImportProgress",
+					rooHistoryImportProgress: {
+						status: "finished",
+						...latestProgress,
+						copiedFileCount: result.importedFileCount,
+						totalFileCount: latestProgress.totalFileCount || result.importedFileCount,
+						importedTaskCount: result.importedTaskCount,
+						totalTaskCount: latestProgress.totalTaskCount || result.importedTaskCount,
+					},
+				})
+
+				if (result.importedTaskCount === 0) {
+					vscode.window.showWarningMessage(
+						t("common:warnings.rooHistoryImport.alreadyImported", { count: result.foundTaskCount }),
+					)
+				} else {
+					vscode.window.showInformationMessage(
+						t("common:info.rooHistoryImport.success", { count: result.importedTaskCount }),
+					)
+				}
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error)
+				provider.log(`[importRooHistory] failed: ${message}`)
+				await provider.postMessageToWebview({
+					type: "rooHistoryImportProgress",
+					rooHistoryImportProgress: {
+						status: "failed",
+						...latestProgress,
+					},
+				})
+				vscode.window.showErrorMessage(t("common:errors.rooHistoryImport", { error: message }))
+			}
+			break
+		}
 		case "exportSettings":
 			await exportSettings({
 				providerSettingsManager: provider.providerSettingsManager,
@@ -871,13 +1100,13 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 		case "resetState":
 			await provider.resetState()
 			break
-		case "flushRouterModels":
+		case RouterModelsMessageType.flushRouterModels:
 			const routerNameFlush: RouterName = toRouterName(message.text)
 			// Note: flushRouterModels is a generic flush without credentials
 			// For providers that need credentials, use their specific handlers
 			await flushModels({ provider: routerNameFlush } as GetModelsOptions, true)
 			break
-		case "requestRouterModels":
+		case RouterModelsMessageType.requestRouterModels: {
 			const { apiConfiguration } = await provider.getState()
 
 			// Optional single provider filter from webview
@@ -890,14 +1119,21 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			const routerModels: Record<RouterName, ModelRecord> = providerFilter
 				? ({} as Record<RouterName, ModelRecord>)
 				: {
-						openrouter: {},
-						"vercel-ai-gateway": {},
-						litellm: {},
-						requesty: {},
-						unbound: {},
-						ollama: {},
-						lmstudio: {},
-						poe: {},
+						[providerIdentifiers.openrouter]: {},
+						[providerIdentifiers.vercelAiGateway]: {},
+						[providerIdentifiers.zooGateway]: {},
+						[providerIdentifiers.litellm]: {},
+						[providerIdentifiers.requesty]: {},
+						[providerIdentifiers.unbound]: {},
+						[providerIdentifiers.ollama]: {},
+						[providerIdentifiers.lmstudio]: {},
+						[providerIdentifiers.poe]: {},
+						[providerIdentifiers.deepseek]: {},
+						[providerIdentifiers.moonshot]: {},
+						[providerIdentifiers.opencodeGo]: {},
+						[providerIdentifiers.kenari]: {},
+						[providerIdentifiers.nanogpt]: {},
+						[providerIdentifiers.kimiCode]: {},
 					}
 
 			const safeGetModels = async (options: GetModelsOptions): Promise<ModelRecord> => {
@@ -915,39 +1151,58 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 
 			// Base candidates (only those handled by this aggregate fetcher)
 			const candidates: { key: RouterName; options: GetModelsOptions }[] = [
-				{ key: "openrouter", options: { provider: "openrouter" } },
 				{
-					key: "requesty",
+					key: providerIdentifiers.openrouter,
+					options: { provider: providerIdentifiers.openrouter },
+				},
+				{
+					key: providerIdentifiers.requesty,
 					options: {
-						provider: "requesty",
+						provider: providerIdentifiers.requesty,
 						apiKey: apiConfiguration.requestyApiKey,
 						baseUrl: apiConfiguration.requestyBaseUrl,
 					},
 				},
 				{
-					key: "unbound",
+					key: providerIdentifiers.unbound,
 					options: {
-						provider: "unbound",
+						provider: providerIdentifiers.unbound,
 						apiKey: apiConfiguration.unboundApiKey,
 					},
 				},
-				{ key: "vercel-ai-gateway", options: { provider: "vercel-ai-gateway" } },
+				{
+					key: providerIdentifiers.vercelAiGateway,
+					options: { provider: providerIdentifiers.vercelAiGateway },
+				},
+				{
+					key: providerIdentifiers.zooGateway,
+					options: {
+						provider: providerIdentifiers.zooGateway,
+						apiKey: apiConfiguration.zooSessionToken,
+						baseUrl: apiConfiguration.zooGatewayBaseUrl,
+					},
+				},
 			]
 
-			// LiteLLM is conditional on baseUrl+apiKey
-			const litellmApiKey = apiConfiguration.litellmApiKey || message?.values?.litellmApiKey
-			const litellmBaseUrl = apiConfiguration.litellmBaseUrl || message?.values?.litellmBaseUrl
+			// LiteLLM is conditional on baseUrl+apiKey.
+			// Prefer explicit values from message (current unsaved field state) over saved config,
+			// matching the pattern used for DeepSeek and other credential-carrying providers.
+			const litellmApiKey = message?.values?.litellmApiKey ?? apiConfiguration.litellmApiKey
+			const litellmBaseUrl = message?.values?.litellmBaseUrl ?? apiConfiguration.litellmBaseUrl
 
 			if (litellmApiKey && litellmBaseUrl) {
 				// If explicit credentials are provided in message.values (from Refresh Models button),
 				// flush the cache first to ensure we fetch fresh data with the new credentials
 				if (message?.values?.litellmApiKey || message?.values?.litellmBaseUrl) {
-					await flushModels({ provider: "litellm", apiKey: litellmApiKey, baseUrl: litellmBaseUrl }, true)
+					await flushModels(
+						{ provider: providerIdentifiers.litellm, apiKey: litellmApiKey, baseUrl: litellmBaseUrl },
+						true,
+					)
 				}
 
 				candidates.push({
-					key: "litellm",
-					options: { provider: "litellm", apiKey: litellmApiKey, baseUrl: litellmBaseUrl },
+					key: providerIdentifiers.litellm,
+					options: { provider: providerIdentifiers.litellm, apiKey: litellmApiKey, baseUrl: litellmBaseUrl },
 				})
 			}
 
@@ -957,13 +1212,123 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 
 			if (poeApiKey) {
 				if (message?.values?.poeApiKey || message?.values?.poeBaseUrl) {
-					await flushModels({ provider: "poe", apiKey: poeApiKey, baseUrl: poeBaseUrl }, true)
+					await flushModels(
+						{ provider: providerIdentifiers.poe, apiKey: poeApiKey, baseUrl: poeBaseUrl },
+						true,
+					)
 				}
 
 				candidates.push({
-					key: "poe",
-					options: { provider: "poe", apiKey: poeApiKey, baseUrl: poeBaseUrl },
+					key: providerIdentifiers.poe,
+					options: { provider: providerIdentifiers.poe, apiKey: poeApiKey, baseUrl: poeBaseUrl },
 				})
+			}
+
+			// DeepSeek is conditional on apiKey
+			const deepSeekApiKey = message?.values?.deepSeekApiKey ?? apiConfiguration.deepSeekApiKey
+			const deepSeekBaseUrl = message?.values?.deepSeekBaseUrl ?? apiConfiguration.deepSeekBaseUrl
+
+			if (deepSeekApiKey) {
+				if (message?.values?.deepSeekApiKey || message?.values?.deepSeekBaseUrl) {
+					await flushModels(
+						{ provider: providerIdentifiers.deepseek, apiKey: deepSeekApiKey, baseUrl: deepSeekBaseUrl },
+						true,
+					)
+				}
+
+				candidates.push({
+					key: providerIdentifiers.deepseek,
+					options: {
+						provider: providerIdentifiers.deepseek,
+						apiKey: deepSeekApiKey,
+						baseUrl: deepSeekBaseUrl,
+					},
+				})
+			}
+
+			// Moonshot is conditional on apiKey
+			const moonshotApiKey = message?.values?.moonshotApiKey ?? apiConfiguration.moonshotApiKey
+			const moonshotBaseUrl = message?.values?.moonshotBaseUrl ?? apiConfiguration.moonshotBaseUrl
+
+			if (moonshotApiKey) {
+				if (message?.values?.moonshotApiKey || message?.values?.moonshotBaseUrl) {
+					await flushModels(
+						{ provider: providerIdentifiers.moonshot, apiKey: moonshotApiKey, baseUrl: moonshotBaseUrl },
+						true,
+					)
+				}
+
+				candidates.push({
+					key: providerIdentifiers.moonshot,
+					options: {
+						provider: providerIdentifiers.moonshot,
+						apiKey: moonshotApiKey,
+						baseUrl: moonshotBaseUrl,
+					},
+				})
+			}
+
+			// Opencode Go's /models endpoint is public - it returns the full model list with no
+			// Authorization header - so it's fetched unconditionally like openrouter/vercel-ai-gateway
+			// above. Gating it behind a key meant the picker stayed empty (and fell back to the default
+			// model) whenever the key wasn't yet in apiConfiguration at fetch time. The key is still
+			// forwarded when present.
+			const opencodeGoApiKey = message?.values?.opencodeGoApiKey ?? apiConfiguration.opencodeGoApiKey
+
+			// Refresh the cache when a new key is explicitly provided (e.g. the Refresh Models button).
+			if (message?.values?.opencodeGoApiKey) {
+				await flushModels({ provider: providerIdentifiers.opencodeGo, apiKey: opencodeGoApiKey }, true)
+			}
+
+			candidates.push({
+				key: providerIdentifiers.opencodeGo,
+				options: { provider: providerIdentifiers.opencodeGo, apiKey: opencodeGoApiKey },
+			})
+
+			// Kenari's /models endpoint is public - it returns the full model list with no
+			// Authorization header - so it's fetched unconditionally like openrouter/vercel-ai-gateway
+			// above. Gating it behind a key meant the picker stayed empty (and fell back to the default
+			// model) whenever the key wasn't yet in apiConfiguration at fetch time. The key is still
+			// forwarded when present.
+			const kenariApiKey = message?.values?.kenariApiKey ?? apiConfiguration.kenariApiKey
+
+			// Refresh the cache when a new key is explicitly provided (e.g. the Refresh Models button).
+			if (message?.values?.kenariApiKey) {
+				await flushModels({ provider: providerIdentifiers.kenari, apiKey: kenariApiKey }, true)
+			}
+
+			candidates.push({
+				key: providerIdentifiers.kenari,
+				options: { provider: providerIdentifiers.kenari, apiKey: kenariApiKey },
+			})
+
+			// NanoGPT's detailed catalog is public, while an optional key can expose a
+			// different allowlist. Prefer an explicitly supplied unsaved key and use the
+			// same key-scoped options for refresh and retrieval.
+			const nanoGptApiKey = message?.values?.nanoGptApiKey ?? apiConfiguration.nanoGptApiKey
+			if (message?.values?.nanoGptApiKey !== undefined) {
+				await flushModels({ provider: providerIdentifiers.nanogpt, apiKey: nanoGptApiKey }, true)
+			}
+
+			candidates.push({
+				key: providerIdentifiers.nanogpt,
+				options: { provider: providerIdentifiers.nanogpt, apiKey: nanoGptApiKey },
+			})
+
+			if (!providerFilter || providerFilter === providerIdentifiers.kimiCode) {
+				const { kimiCodeOAuthManager } = await import("../../integrations/kimi-code/oauth")
+				const kimiCodeAuthMethod =
+					message?.values?.kimiCodeAuthMethod ?? apiConfiguration.kimiCodeAuthMethod ?? "oauth"
+				const kimiCodeApiKey =
+					kimiCodeAuthMethod === "api-key"
+						? (message?.values?.kimiCodeApiKey ?? apiConfiguration.kimiCodeApiKey)
+						: await kimiCodeOAuthManager.getAccessToken()
+				if (kimiCodeApiKey) {
+					candidates.push({
+						key: providerIdentifiers.kimiCode,
+						options: { provider: providerIdentifiers.kimiCode, apiKey: kimiCodeApiKey },
+					})
+				}
 			}
 
 			// Apply single provider filter if specified
@@ -998,8 +1363,8 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 
 					routerModels[routerName] = {} // Ensure it's an empty object in the main routerModels message.
 
-					provider.postMessageToWebview({
-						type: "singleRouterModelFetchResponse",
+					void provider.postMessageToWebview({
+						type: RouterModelsMessageType.singleRouterModelFetchResponse,
 						success: false,
 						error: errorMessage,
 						values: { provider: routerName },
@@ -1007,51 +1372,83 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 				}
 			})
 
-			provider.postMessageToWebview({
-				type: "routerModels",
+			await provider.postMessageToWebview({
+				type: RouterModelsMessageType.routerModels,
 				routerModels,
 				values: providerFilter ? { provider: requestedProvider } : undefined,
 			})
 			break
-		case "requestOllamaModels": {
+		}
+		case OllamaModelsMessageType.requestOllamaModels: {
 			// Specific handler for Ollama models only.
 			const { apiConfiguration: ollamaApiConfig } = await provider.getState()
+			// Prefer the baseUrl/apiKey from the message values (which reflect
+			// the user's unsaved edits in the settings form) over the saved
+			// state, so the refresh uses the URL the user is actually looking
+			// at - not the stale one from before they started editing.
+			const baseUrl = message.values?.baseUrl ?? ollamaApiConfig.ollamaBaseUrl
+			const apiKey = message.values?.apiKey ?? ollamaApiConfig.ollamaApiKey
+			const logBaseUrl = baseUrl || "http://localhost:11434"
+			const ollamaOptions = {
+				provider: providerIdentifiers.ollama,
+				baseUrl,
+				apiKey,
+			}
 			try {
-				const ollamaOptions = {
-					provider: "ollama" as const,
-					baseUrl: ollamaApiConfig.ollamaBaseUrl,
-					apiKey: ollamaApiConfig.ollamaApiKey,
-				}
-				// Flush cache and refresh to ensure fresh models.
+				// Refresh the cache before reading the models. Keep this error
+				// separate from the read below so diagnostics identify which
+				// cache operation failed.
 				await flushModels(ollamaOptions, true)
+			} catch (error) {
+				const errorMsg = error instanceof Error ? error.message : String(error)
+				provider.log(`[requestOllamaModels] Failed to refresh model cache for ${logBaseUrl}: ${errorMsg}`)
+				await provider.postMessageToWebview({
+					type: OllamaModelsMessageType.ollamaModels,
+					ollamaModels: {},
+					error: errorMsg,
+				})
+				break
+			}
 
+			try {
 				const ollamaModels = await getModels(ollamaOptions)
 
-				if (Object.keys(ollamaModels).length > 0) {
-					provider.postMessageToWebview({ type: "ollamaModels", ollamaModels: ollamaModels })
-				}
+				// Always post a response so the webview refresh status can
+				// transition out of "loading" - even when no models are found.
+				await provider.postMessageToWebview({ type: OllamaModelsMessageType.ollamaModels, ollamaModels })
 			} catch (error) {
-				// Silently fail - user hasn't configured Ollama yet
-				console.debug("Ollama models fetch failed:", error)
+				const errorMsg = error instanceof Error ? error.message : String(error)
+				provider.log(`[requestOllamaModels] Failed to read models for ${logBaseUrl}: ${errorMsg}`)
+				await provider.postMessageToWebview({
+					type: OllamaModelsMessageType.ollamaModels,
+					ollamaModels: {},
+					error: errorMsg,
+				})
 			}
 			break
 		}
-		case "requestLmStudioModels": {
+		case LmStudioModelsMessageType.requestLmStudioModels: {
 			// Specific handler for LM Studio models only.
 			const { apiConfiguration: lmStudioApiConfig } = await provider.getState()
 			try {
-				const lmStudioOptions = {
-					provider: "lmstudio" as const,
-					baseUrl: lmStudioApiConfig.lmStudioBaseUrl,
+				const requestedBaseUrl = message.values?.baseUrl
+				const hasPreviewBaseUrl = typeof requestedBaseUrl === "string"
+				let lmStudioModels: ModelRecord
+				if (hasPreviewBaseUrl) {
+					lmStudioModels = await getLMStudioModels(requestedBaseUrl)
+				} else {
+					const lmStudioOptions = {
+						provider: providerIdentifiers.lmstudio,
+						baseUrl: lmStudioApiConfig.lmStudioBaseUrl,
+					}
+					// Flush cache and refresh to ensure fresh models.
+					await flushModels(lmStudioOptions, true)
+					lmStudioModels = await getModels(lmStudioOptions)
 				}
-				// Flush cache and refresh to ensure fresh models.
-				await flushModels(lmStudioOptions, true)
-
-				const lmStudioModels = await getModels(lmStudioOptions)
 
 				if (Object.keys(lmStudioModels).length > 0) {
-					provider.postMessageToWebview({
-						type: "lmStudioModels",
+					await provider.postMessageToWebview({
+						type: LmStudioModelsMessageType.lmStudioModels,
 						lmStudioModels: lmStudioModels,
 					})
 				}
@@ -1061,7 +1458,16 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			}
 			break
 		}
-		case "requestOpenAiModels":
+		case "requestRooModels": {
+			await provider.postMessageToWebview({
+				type: RouterModelsMessageType.singleRouterModelFetchResponse,
+				success: false,
+				error: getRouterRemovalMessage(),
+				values: { provider: retiredProviderIdentifiers.roo },
+			})
+			break
+		}
+		case OpenAiModelsMessageType.requestOpenAiModels:
 			if (message?.values?.baseUrl && message?.values?.apiKey) {
 				const openAiModels = await getOpenAiModels(
 					message?.values?.baseUrl,
@@ -1069,24 +1475,24 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 					message?.values?.openAiHeaders,
 				)
 
-				provider.postMessageToWebview({ type: "openAiModels", openAiModels })
+				await provider.postMessageToWebview({ type: OpenAiModelsMessageType.openAiModels, openAiModels })
 			}
 
 			break
-		case "requestVsCodeLmModels":
+		case VsCodeLmModelsMessageType.requestVsCodeLmModels:
 			const vsCodeLmModels = await getVsCodeLmModels()
 			// TODO: Cache like we do for OpenRouter, etc?
-			provider.postMessageToWebview({ type: "vsCodeLmModels", vsCodeLmModels })
+			await provider.postMessageToWebview({ type: VsCodeLmModelsMessageType.vsCodeLmModels, vsCodeLmModels })
 			break
 		case "openImage":
-			openImage(message.text!, { values: message.values })
+			await openImage(message.text!, { values: message.values })
 			break
 		case "saveImage":
 			if (message.dataUri) {
 				const matches = message.dataUri.match(/^data:image\/([a-zA-Z]+);base64,(.+)$/)
 				if (!matches) {
 					// Let saveImage handle invalid URI error
-					saveImage(message.dataUri, vscode.Uri.file(""))
+					await saveImage(message.dataUri, vscode.Uri.file(""))
 					break
 				}
 				const format = matches[1]
@@ -1114,12 +1520,12 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			if (!path.isAbsolute(filePath)) {
 				filePath = path.join(getCurrentCwd(), filePath)
 			}
-			openFile(filePath, message.values as { create?: boolean; content?: string; line?: number })
+			await openFile(filePath, message.values as { create?: boolean; content?: string; line?: number })
 			break
 		case "readFileContent": {
 			const relPath = message.text || ""
 			if (!relPath) {
-				provider.postMessageToWebview({
+				await provider.postMessageToWebview({
 					type: "fileContent",
 					fileContent: { path: relPath, content: null, error: "No path provided" },
 				})
@@ -1128,7 +1534,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			try {
 				const cwd = getCurrentCwd()
 				if (!cwd) {
-					provider.postMessageToWebview({
+					await provider.postMessageToWebview({
 						type: "fileContent",
 						fileContent: { path: relPath, content: null, error: "No workspace path available" },
 					})
@@ -1137,17 +1543,17 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 				const absPath = path.resolve(cwd, relPath)
 				// Workspace-boundary validation: prevent path traversal attacks
 				if (isPathOutsideWorkspace(absPath)) {
-					provider.postMessageToWebview({
+					await provider.postMessageToWebview({
 						type: "fileContent",
 						fileContent: { path: relPath, content: null, error: "Path is outside workspace" },
 					})
 					break
 				}
 				const content = await fs.readFile(absPath, "utf-8")
-				provider.postMessageToWebview({ type: "fileContent", fileContent: { path: relPath, content } })
+				await provider.postMessageToWebview({ type: "fileContent", fileContent: { path: relPath, content } })
 			} catch (err) {
 				const errorMsg = err instanceof Error ? err.message : String(err)
-				provider.postMessageToWebview({
+				await provider.postMessageToWebview({
 					type: "fileContent",
 					fileContent: { path: relPath, content: null, error: errorMsg },
 				})
@@ -1155,7 +1561,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			break
 		}
 		case "openMention":
-			openMention(getCurrentCwd(), message.text)
+			await openMention(getCurrentCwd(), message.text)
 			break
 		case "openExternal":
 			if (message.url) {
@@ -1180,11 +1586,62 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 					await pWaitFor(() => provider.getCurrentTask()?.isInitialized === true, { timeout: 3_000 })
 				} catch (error) {
 					vscode.window.showErrorMessage(t("common:errors.checkpoint_timeout"))
+					return
 				}
 
 				try {
 					await provider.getCurrentTask()?.checkpointRestore(result.data)
 				} catch (error) {
+					vscode.window.showErrorMessage(t("common:errors.checkpoint_failed"))
+				}
+			}
+
+			break
+		}
+		case "completionCheckpointDiff": {
+			const currentCline = provider.getCurrentTask()
+			const checkpoint = currentCline ? resolveCompletionCheckpoint(currentCline) : undefined
+
+			if (currentCline && checkpoint) {
+				await currentCline.checkpointDiff({
+					ts: checkpoint.ts,
+					commitHash: checkpoint.commitHash,
+					mode: "to-current",
+				})
+			}
+
+			break
+		}
+		case "completionCheckpointRestore": {
+			const currentCline = provider.getCurrentTask()
+			const checkpoint = currentCline ? resolveCompletionCheckpoint(currentCline) : undefined
+
+			if (currentCline && checkpoint) {
+				const originalTaskId = currentCline.taskId
+				await provider.cancelTask()
+
+				try {
+					await pWaitFor(() => provider.getCurrentTask()?.isInitialized === true, { timeout: 3_000 })
+				} catch (error) {
+					vscode.window.showErrorMessage(t("common:errors.checkpoint_timeout"))
+					return
+				}
+
+				try {
+					const restoredTask = provider.getCurrentTask()
+
+					if (!restoredTask || restoredTask.taskId !== originalTaskId) {
+						vscode.window.showErrorMessage(t("common:errors.checkpoint_failed"))
+						return
+					}
+
+					await restoredTask.checkpointRestore({
+						ts: checkpoint.ts,
+						commitHash: checkpoint.commitHash,
+						mode: "restore",
+					})
+				} catch (error) {
+					console.error("[completionCheckpointRestore] checkpointRestore failed:", error)
 					vscode.window.showErrorMessage(t("common:errors.checkpoint_failed"))
 				}
 			}
@@ -1234,23 +1691,15 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			const customModesFilePath = await provider.customModesManager.getCustomModesFilePath()
 
 			if (customModesFilePath) {
-				openFile(customModesFilePath)
+				await openFile(customModesFilePath)
 			}
 
 			break
 		}
-		case "openProjectModesSettings": {
-			// Resolved here rather than in the webview so an existing legacy
-			// `.roomodes` is edited instead of being shadowed by a new file.
-			const projectModesFilePath = await provider.customModesManager.getProjectModesFilePath()
-
-			if (projectModesFilePath) {
-				openFile(projectModesFilePath, {
-					create: true,
-					content: JSON.stringify({ customModes: [] }, null, 2),
-				})
-			}
-
+		case "openTerminalProfilePicker": {
+			// Open VS Code's native terminal profile picker so the user can set the
+			// default shell without leaving VS Code's own settings UI.
+			await vscode.commands.executeCommand("workbench.action.terminal.selectDefaultShell")
 			break
 		}
 		case "openKeyboardShortcuts": {
@@ -1269,7 +1718,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			const mcpSettingsFilePath = await provider.getMcpHub()?.getMcpSettingsFilePath()
 
 			if (mcpSettingsFilePath) {
-				openFile(mcpSettingsFilePath)
+				await openFile(mcpSettingsFilePath)
 			}
 
 			break
@@ -1281,7 +1730,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			}
 
 			const workspaceFolder = getCurrentCwd()
-			const rooDir = getProjectRooDirectoryForCwd(workspaceFolder)
+			const rooDir = path.join(workspaceFolder, ".roo")
 			const mcpPath = path.join(rooDir, "mcp.json")
 
 			try {
@@ -1378,6 +1827,10 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			}
 			break
 		}
+		case "taskSyncEnabled":
+			provider.log("Ignoring taskSyncEnabled update because cloud task sync is disabled")
+			break
+
 		case "refreshAllMcpServers": {
 			const mcpHub = provider.getMcpHub()
 
@@ -1402,7 +1855,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			break
 		case "playTts":
 			if (message.text) {
-				playTts(message.text, {
+				void playTts(message.text, {
 					onStart: () => provider.postMessageToWebview({ type: "ttsStart", text: message.text }),
 					onStop: () => provider.postMessageToWebview({ type: "ttsStop", text: message.text }),
 				})
@@ -1450,6 +1903,27 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 
 			break
 
+		case "requestTerminalProfiles": {
+			// Allowlisted request: read VS Code's terminal profiles server-side and
+			// return only the sanitized profile names. The terminal profile dropdown
+			// only needs names, so this avoids routing it through the generic
+			// `getVSCodeSetting` handler (which reads any key the webview supplies).
+			// Only profiles with a resolvable `path` are returned - source-only
+			// profiles (e.g. { source: "PowerShell" }) cannot be mapped to a shell
+			// binary by an extension and would silently fall back to the default.
+			try {
+				await provider.postMessageToWebview({
+					type: "terminalProfiles",
+					profiles: Terminal.getAvailableProfileNames(),
+				})
+			} catch (error) {
+				console.error("Failed to get terminal profiles:", error)
+				await provider.postMessageToWebview({ type: "terminalProfiles", profiles: [] })
+			}
+
+			break
+		}
+
 		case "mode":
 			await provider.handleModeSwitch(message.text as Mode)
 			break
@@ -1464,7 +1938,22 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 					customModePrompts: updatedPrompts,
 					hasOpenedModeSelector: currentState.hasOpenedModeSelector ?? false,
 				}
-				provider.postMessageToWebview({ type: "state", state: stateWithPrompts })
+				await provider.postMessageToWebview({ type: "state", state: stateWithPrompts })
+
+				if (TelemetryService.hasInstance()) {
+					// Determine which setting was changed by comparing objects
+					const oldPrompt = existingPrompts[message.promptMode] || {}
+					const newPrompt = message.customPrompt
+					const changedSettings = Object.keys(newPrompt).filter(
+						(key) =>
+							JSON.stringify((oldPrompt as Record<string, unknown>)[key]) !==
+							JSON.stringify((newPrompt as Record<string, unknown>)[key]),
+					)
+
+					if (changedSettings.length > 0) {
+						TelemetryService.instance.captureModeSettingChanged(changedSettings[0])
+					}
+				}
 			}
 			break
 		case "deleteMessage": {
@@ -1562,6 +2051,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 					})
 
 					if (result.success && result.enhancedText) {
+						MessageEnhancer.captureTelemetry(currentCline?.taskId, includeTaskHistoryInEnhance)
 						await provider.postMessageToWebview({ type: "enhancedPrompt", text: result.enhancedText })
 					} else {
 						throw new Error(result.error || "Unknown error")
@@ -1853,7 +2343,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			try {
 				const listApiConfig = await provider.providerSettingsManager.listConfig()
 				await updateGlobalState("listApiConfigMeta", listApiConfig)
-				provider.postMessageToWebview({ type: "listApiConfig", listApiConfig })
+				await provider.postMessageToWebview({ type: "listApiConfig", listApiConfig })
 			} catch (error) {
 				provider.log(
 					`Error get list api configuration: ${JSON.stringify(error, Object.getOwnPropertyNames(error), 2)}`,
@@ -1893,6 +2383,31 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 					await updateGlobalState("customModes", customModes)
 					await updateGlobalState("mode", message.modeConfig.slug)
 					await provider.postStateToWebview()
+
+					// Track telemetry for custom mode creation or update
+					if (TelemetryService.hasInstance()) {
+						if (isNewMode) {
+							// This is a new custom mode
+							TelemetryService.instance.captureCustomModeCreated(
+								message.modeConfig.slug,
+								message.modeConfig.name,
+							)
+						} else {
+							// Determine which setting was changed by comparing objects
+							const existingMode = existingModes.find((mode) => mode.slug === message.modeConfig?.slug)
+							const changedSettings = existingMode
+								? Object.keys(message.modeConfig).filter(
+										(key) =>
+											JSON.stringify((existingMode as Record<string, unknown>)[key]) !==
+											JSON.stringify((message.modeConfig as Record<string, unknown>)[key]),
+									)
+								: []
+
+							if (changedSettings.length > 0) {
+								TelemetryService.instance.captureModeSettingChanged(changedSettings[0])
+							}
+						}
+					}
 				} catch (error) {
 					// Error already shown to user by updateCustomMode
 					// Just prevent unhandled rejection and skip state updates
@@ -1917,16 +2432,14 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 				if (scope === "project") {
 					const workspacePath = getWorkspacePath()
 					if (workspacePath) {
-						rulesFolderPath = path.join(
-							getProjectRooDirectoryForCwd(workspacePath),
-							`rules-${message.slug}`,
-						)
+						rulesFolderPath = path.join(workspacePath, ".roo", `rules-${message.slug}`)
 					} else {
-						rulesFolderPath = path.join(CONFIG_DIR_NAME, `rules-${message.slug}`)
+						rulesFolderPath = path.join(".roo", `rules-${message.slug}`)
 					}
 				} else {
-					// Global scope - use the global config directory
-					rulesFolderPath = path.join(getGlobalRooDirectory(), `rules-${message.slug}`)
+					// Global scope - use OS home directory
+					const homeDir = os.homedir()
+					rulesFolderPath = path.join(homeDir, ".roo", `rules-${message.slug}`)
 				}
 
 				// Check if the rules folder exists
@@ -2006,7 +2519,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 							await fs.writeFile(saveUri.fsPath, result.yaml, "utf-8")
 
 							// Send success message to webview
-							provider.postMessageToWebview({
+							await provider.postMessageToWebview({
 								type: "exportModeResult",
 								success: true,
 								slug: message.slug,
@@ -2016,7 +2529,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 							vscode.window.showInformationMessage(t("common:info.mode_exported", { mode: message.slug }))
 						} else {
 							// User cancelled the save dialog
-							provider.postMessageToWebview({
+							await provider.postMessageToWebview({
 								type: "exportModeResult",
 								success: false,
 								error: "Export cancelled",
@@ -2025,7 +2538,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 						}
 					} else {
 						// Send error message to webview
-						provider.postMessageToWebview({
+						await provider.postMessageToWebview({
 							type: "exportModeResult",
 							success: false,
 							error: result.error,
@@ -2037,7 +2550,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 					provider.log(`Failed to export mode ${message.slug}: ${errorMessage}`)
 
 					// Send error message to webview
-					provider.postMessageToWebview({
+					await provider.postMessageToWebview({
 						type: "exportModeResult",
 						success: false,
 						error: errorMessage,
@@ -2096,7 +2609,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 						await provider.postStateToWebview()
 
 						// Send success message to webview, include the imported slug so UI can switch
-						provider.postMessageToWebview({
+						await provider.postMessageToWebview({
 							type: "importModeResult",
 							success: true,
 							slug: result.slug,
@@ -2106,7 +2619,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 						vscode.window.showInformationMessage(t("common:info.mode_imported"))
 					} else {
 						// Send error message to webview
-						provider.postMessageToWebview({
+						await provider.postMessageToWebview({
 							type: "importModeResult",
 							success: false,
 							error: result.error,
@@ -2117,7 +2630,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 					}
 				} else {
 					// User cancelled the file dialog - reset the importing state
-					provider.postMessageToWebview({
+					await provider.postMessageToWebview({
 						type: "importModeResult",
 						success: false,
 						error: "cancelled",
@@ -2128,7 +2641,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 				provider.log(`Failed to import mode: ${errorMessage}`)
 
 				// Send error message to webview
-				provider.postMessageToWebview({
+				await provider.postMessageToWebview({
 					type: "importModeResult",
 					success: false,
 					error: errorMessage,
@@ -2142,18 +2655,114 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			if (message.slug) {
 				const hasContent = await provider.customModesManager.checkRulesDirectoryHasContent(message.slug)
 
-				provider.postMessageToWebview({
+				await provider.postMessageToWebview({
 					type: "checkRulesDirectoryResult",
 					slug: message.slug,
 					hasContent: hasContent,
 				})
 			}
 			break
+		case "telemetrySetting": {
+			// Chain onto the shared queue so a concurrent "telemetrySetting" message (e.g. a
+			// rapid toggle) can't interleave its read-write-apply sequence with this one -- see
+			// the telemetrySettingQueue comment above for why that matters. Swallow a prior
+			// link's rejection before chaining (rather than letting .then() propagate it) so one
+			// failed update can't permanently poison every subsequent telemetrySetting message
+			// for the rest of the session.
+			const thisUpdate = telemetrySettingQueue
+				.catch(() => undefined)
+				.then(async () => {
+					const telemetrySetting = message.text as TelemetrySetting
+					const previousSetting = getGlobalState("telemetrySetting") || "unset"
+					const isOptedIn = isTelemetryOptedIn(telemetrySetting)
+					const wasPreviouslyOptedIn = isTelemetryOptedIn(previousSetting)
+
+					// If turning telemetry OFF, fire event BEFORE disabling
+					if (wasPreviouslyOptedIn && !isOptedIn && TelemetryService.hasInstance()) {
+						TelemetryService.instance.captureTelemetrySettingsChanged(previousSetting, telemetrySetting)
+					}
+
+					// Update the telemetry state. vscode.env.isTelemetryEnabled is ANDed in
+					// (matching extension.ts's onDidChangeTelemetryEnabled listener) so this can't
+					// re-enable telemetry while VS Code's global toggle is off -- the
+					// captureTelemetrySettingsChanged calls above/below still track the user's
+					// stored preference transition on its own, independent of that live toggle.
+					await updateGlobalState("telemetrySetting", telemetrySetting)
+
+					if (TelemetryService.hasInstance()) {
+						TelemetryService.instance.updateTelemetryState(isOptedIn && vscode.env.isTelemetryEnabled)
+					}
+
+					// If turning telemetry ON, fire event AFTER enabling
+					if (!wasPreviouslyOptedIn && isOptedIn && TelemetryService.hasInstance()) {
+						TelemetryService.instance.captureTelemetrySettingsChanged(previousSetting, telemetrySetting)
+					}
+
+					await provider.postStateToWebview()
+				})
+			telemetrySettingQueue = thisUpdate
+
+			await thisUpdate
+			break
+		}
 		case "debugSetting": {
 			await vscode.workspace
 				.getConfiguration(Package.name)
 				.update("debug", message.bool ?? false, vscode.ConfigurationTarget.Global)
 			await provider.postStateToWebview()
+			break
+		}
+		case "rooCloudSignIn": {
+			if (!isCloudServiceAvailable()) {
+				provider.log("CloudService unavailable; ignoring rooCloudSignIn")
+				showCloudUnavailableMessage()
+				break
+			}
+
+			try {
+				TelemetryService.instance.captureEvent(TelemetryEventName.AUTHENTICATION_INITIATED)
+				// Use provider signup flow if useProviderSignup is explicitly true
+				await CloudService.instance.login(undefined, message.useProviderSignup ?? false)
+			} catch (error) {
+				provider.log(`AuthService#login failed: ${error}`)
+				vscode.window.showErrorMessage("Sign in failed.")
+			}
+
+			break
+		}
+		case "cloudLandingPageSignIn": {
+			if (!isCloudServiceAvailable()) {
+				provider.log("CloudService unavailable; ignoring cloudLandingPageSignIn")
+				showCloudUnavailableMessage()
+				break
+			}
+
+			try {
+				const landingPageSlug = message.text || "supernova"
+				TelemetryService.instance.captureEvent(TelemetryEventName.AUTHENTICATION_INITIATED)
+				await CloudService.instance.login(landingPageSlug)
+			} catch (error) {
+				provider.log(`CloudService#login failed: ${error}`)
+				vscode.window.showErrorMessage("Sign in failed.")
+			}
+			break
+		}
+		case "rooCloudSignOut": {
+			if (!isCloudServiceAvailable()) {
+				await provider.postStateToWebview()
+				await provider.postMessageToWebview({ type: "authenticatedUser", userInfo: undefined })
+				break
+			}
+
+			try {
+				await CloudService.instance.logout()
+				await provider.postStateToWebview()
+				await provider.postMessageToWebview({ type: "authenticatedUser", userInfo: undefined })
+			} catch (error) {
+				provider.log(`AuthService#logout failed: ${error}`)
+				vscode.window.showErrorMessage("Sign out failed.")
+			}
+
 			break
 		}
 		case "openAiCodexSignIn": {
@@ -2195,6 +2804,198 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			}
 			break
 		}
+		case "kimiCodeSignIn": {
+			try {
+				const { kimiCodeOAuthManager } = await import("../../integrations/kimi-code/oauth")
+				const device = await kimiCodeOAuthManager.startAuthorization()
+				await provider.postStateToWebview()
+				await vscode.env.openExternal(
+					vscode.Uri.parse(device.verificationUriComplete ?? device.verificationUri),
+				)
+				void kimiCodeOAuthManager
+					.waitForAuthorization()
+					.then(async () => {
+						vscode.window.showInformationMessage("Successfully signed in to Kimi Code")
+						await provider.postStateToWebview()
+					})
+					.catch(async (error) => {
+						provider.log(`Kimi Code OAuth failed: ${error}`)
+						await provider.postStateToWebview()
+					})
+			} catch (error) {
+				provider.log(`Kimi Code OAuth failed: ${error}`)
+				vscode.window.showErrorMessage(
+					`Kimi Code sign in failed: ${error instanceof Error ? error.message : error}`,
+				)
+				await provider.postStateToWebview()
+			}
+			break
+		}
+		case "kimiCodeSignOut": {
+			try {
+				const { kimiCodeOAuthManager } = await import("../../integrations/kimi-code/oauth")
+				await kimiCodeOAuthManager.clearCredentials()
+				vscode.window.showInformationMessage("Signed out from Kimi Code")
+				await provider.postStateToWebview()
+			} catch (error) {
+				provider.log(`Kimi Code sign out failed: ${error}`)
+				vscode.window.showErrorMessage("Kimi Code sign out failed.")
+			}
+			break
+		}
+		case "rooCloudManualUrl": {
+			if (!isCloudServiceAvailable()) {
+				provider.log("CloudService unavailable; ignoring rooCloudManualUrl")
+				showCloudUnavailableMessage()
+				break
+			}
+
+			try {
+				if (!message.text) {
+					vscode.window.showErrorMessage(t("common:errors.manual_url_empty"))
+					break
+				}
+
+				// Parse the callback URL to extract parameters
+				const callbackUrl = message.text.trim()
+				const uri = vscode.Uri.parse(callbackUrl)
+
+				if (!uri.query) {
+					throw new Error(t("common:errors.manual_url_no_query"))
+				}
+
+				const query = new URLSearchParams(uri.query)
+				const code = query.get("code")
+				const state = query.get("state")
+				const organizationId = query.get("organizationId")
+
+				if (!code || !state) {
+					throw new Error(t("common:errors.manual_url_missing_params"))
+				}
+
+				// Reuse the existing authentication flow
+				await CloudService.instance.handleAuthCallback(
+					code,
+					state,
+					organizationId === "null" ? null : organizationId,
+				)
+
+				await provider.postStateToWebview()
+			} catch (error) {
+				provider.log(`ManualUrl#handleAuthCallback failed: ${error}`)
+				const errorMessage = error instanceof Error ? error.message : t("common:errors.manual_url_auth_failed")
+
+				// Show error message through VS Code UI
+				vscode.window.showErrorMessage(`${t("common:errors.manual_url_auth_error")}: ${errorMessage}`)
+			}
+
+			break
+		}
+		case "clearCloudAuthSkipModel": {
+			// Clear the flag that indicates auth completed without model selection
+			await provider.context.globalState.update("roo-auth-skip-model", undefined)
+			await provider.postStateToWebview()
+			break
+		}
+		case "zooCodeSignOut": {
+			try {
+				const { disconnectZooCode } = await import("../../services/zoo-code-auth")
+				await disconnectZooCode()
+
+				// Clear zooSessionToken from ALL provider profiles with apiProvider === "zoo-gateway".
+				// Profiles are user-renameable, so we cannot rely on a hardcoded name like "Zoo Gateway".
+				// We must scan all profiles and clear tokens from any that use the zoo-gateway provider.
+				try {
+					const allProfiles = await provider.providerSettingsManager.listConfig()
+					// Check if Zoo Gateway is the currently active profile by apiProvider identity
+					const currentSettings = provider.contextProxy.getProviderSettings()
+					const isZooGatewayActive = currentSettings.apiProvider === providerIdentifiers.zooGateway
+					const currentApiConfigName = provider.contextProxy.getValues().currentApiConfigName
+
+					for (const entry of allProfiles) {
+						if (entry.apiProvider !== providerIdentifiers.zooGateway) {
+							continue
+						}
+
+						// Isolate per-profile failures: a corrupted profile or a failed write
+						// for one entry must not abort cleanup of the remaining profiles,
+						// otherwise sign-out would leave later profiles with a stale token.
+						try {
+							const profile = await provider.providerSettingsManager.getProfile({ name: entry.name })
+							const { zooSessionToken: _removed, ...cleanedProfile } = profile
+
+							// If this is the currently active profile, ALWAYS push to the in-memory
+							// handler - even when the persisted profile has already been cleared -
+							// because currentSettings (and therefore the live API handler) may still
+							// carry a stale token from before sign-out. Persisted-only profiles get
+							// rewritten only when they previously had a token to avoid no-op disk writes.
+							const isThisProfileActive = isZooGatewayActive && currentApiConfigName === entry.name
+
+							if (isThisProfileActive) {
+								await provider.upsertProviderProfile(entry.name, cleanedProfile, true)
+								provider.log(
+									`[zooCodeSignOut] Cleared zooSessionToken from "${entry.name}" profile and updated in-memory handler`,
+								)
+							} else if (profile.zooSessionToken) {
+								await provider.providerSettingsManager.saveConfig(entry.name, cleanedProfile)
+								provider.log(`[zooCodeSignOut] Cleared zooSessionToken from "${entry.name}" profile`)
+							}
+						} catch (profileError) {
+							// Log but continue to the next profile so one failure doesn't
+							// leave other profiles holding a stale token.
+							provider.log(
+								`[zooCodeSignOut] Failed to clear profile token for "${entry.name}": ${profileError instanceof Error ? profileError.message : String(profileError)}`,
+							)
+						}
+					}
+				} catch (profileError) {
+					// listConfig itself failed - nothing to iterate.
+					provider.log(
+						`[zooCodeSignOut] Failed to list profiles for token cleanup: ${profileError instanceof Error ? profileError.message : String(profileError)}`,
+					)
+				}
+
+				await provider.postStateToWebview()
+			} catch (error) {
+				provider.log(
+					`Failed to sign out of Zoo Code: ${error instanceof Error ? error.message : String(error)}`,
+				)
+			}
+			break
+		}
+		case "switchOrganization": {
+			try {
+				const organizationId = message.organizationId ?? null
+
+				// Switch to the new organization context
+				await CloudService.instance.switchOrganization(organizationId)
+
+				// Refresh the state to update UI
+				await provider.postStateToWebview()
+
+				// Send success response back to webview
+				await provider.postMessageToWebview({
+					type: "organizationSwitchResult",
+					success: true,
+					organizationId: organizationId,
+				})
+			} catch (error) {
+				provider.log(`Organization switch failed: ${error}`)
+				const errorMessage = error instanceof Error ? error.message : String(error)
+
+				// Send error response back to webview
+				await provider.postMessageToWebview({
+					type: "organizationSwitchResult",
+					success: false,
+					error: errorMessage,
+					organizationId: message.organizationId ?? null,
+				})
+
+				vscode.window.showErrorMessage(`Failed to switch organization: ${errorMessage}`)
+			}
+			break
+		}
+
 		case "saveCodeIndexSettingsAtomic": {
 			if (!message.codeIndexSettings) {
 				break
@@ -2359,7 +3160,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			const manager = provider.getCurrentWorkspaceCodeIndexManager()
 			if (!manager) {
 				// No workspace open - send error status
-				provider.postMessageToWebview({
+				await provider.postMessageToWebview({
 					type: "indexingStatusUpdate",
 					values: {
 						systemStatus: "Error",
@@ -2384,7 +3185,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 						workspacePath: undefined,
 					}
 
-			provider.postMessageToWebview({
+			await provider.postMessageToWebview({
 				type: "indexingStatusUpdate",
 				values: status,
 			})
@@ -2404,7 +3205,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			))
 			const hasOpenRouterApiKey = !!(await provider.context.secrets.get("codebaseIndexOpenRouterApiKey"))
 
-			provider.postMessageToWebview({
+			await provider.postMessageToWebview({
 				type: "codeIndexSecretStatus",
 				values: {
 					hasOpenAiKey,
@@ -2422,7 +3223,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			try {
 				const manager = provider.getCurrentWorkspaceCodeIndexManager()
 				if (!manager) {
-					provider.postMessageToWebview({
+					await provider.postMessageToWebview({
 						type: "indexingStatusUpdate",
 						values: {
 							systemStatus: "Error",
@@ -2444,12 +3245,12 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 
 					const currentState = manager.state
 					if (currentState === "Standby" || currentState === "Error") {
-						manager.startIndexing()
+						void manager.startIndexing().catch((err) => provider.log(`Indexing error: ${err}`))
 
 						if (!manager.isInitialized) {
 							await manager.initialize(provider.contextProxy)
 							if (manager.state === "Standby" || manager.state === "Error") {
-								manager.startIndexing()
+								void manager.startIndexing().catch((err) => provider.log(`Indexing error: ${err}`))
 							}
 						}
 					}
@@ -2467,7 +3268,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 					return
 				}
 				manager.stopIndexing()
-				provider.postMessageToWebview({
+				await provider.postMessageToWebview({
 					type: "indexingStatusUpdate",
 					values: manager.getCurrentStatus(),
 				})
@@ -2487,11 +3288,11 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 				await manager.setWorkspaceEnabled(enabled)
 				if (enabled && manager.isFeatureEnabled && manager.isFeatureConfigured) {
 					await manager.initialize(provider.contextProxy)
-					manager.startIndexing()
+					void manager.startIndexing().catch((err) => provider.log(`Indexing error: ${err}`))
 				} else if (!enabled) {
 					manager.stopIndexing()
 				}
-				provider.postMessageToWebview({
+				await provider.postMessageToWebview({
 					type: "indexingStatusUpdate",
 					values: manager.getCurrentStatus(),
 				})
@@ -2521,10 +3322,10 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 						m.stopIndexing()
 					} else if (!wasEnabled && isNowEnabled && m.isFeatureEnabled && m.isFeatureConfigured) {
 						await m.initialize(provider.contextProxy)
-						m.startIndexing()
+						void m.startIndexing().catch((err) => provider.log(`Indexing error: ${err}`))
 					}
 				}
-				provider.postMessageToWebview({
+				await provider.postMessageToWebview({
 					type: "indexingStatusUpdate",
 					values: manager.getCurrentStatus(),
 				})
@@ -2540,7 +3341,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 				const manager = provider.getCurrentWorkspaceCodeIndexManager()
 				if (!manager) {
 					provider.log("Cannot clear index data: No workspace folder open")
-					provider.postMessageToWebview({
+					await provider.postMessageToWebview({
 						type: "indexCleared",
 						values: {
 							success: false,
@@ -2550,10 +3351,10 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 					return
 				}
 				await manager.clearIndexData()
-				provider.postMessageToWebview({ type: "indexCleared", values: { success: true } })
+				await provider.postMessageToWebview({ type: "indexCleared", values: { success: true } })
 			} catch (error) {
 				provider.log(`Error clearing index data: ${error instanceof Error ? error.message : String(error)}`)
-				provider.postMessageToWebview({
+				await provider.postMessageToWebview({
 					type: "indexCleared",
 					values: {
 						success: false,
@@ -2568,8 +3369,133 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			await vscode.commands.executeCommand(getCommand("focusPanel"))
 			break
 		}
+		case "filterMarketplaceItems": {
+			if (marketplaceManager && message.filters) {
+				try {
+					await marketplaceManager.updateWithFilteredItems({
+						type: message.filters.type as MarketplaceItemType | undefined,
+						search: message.filters.search,
+						tags: message.filters.tags,
+					})
+					await provider.postStateToWebview()
+				} catch (error) {
+					console.error("Marketplace: Error filtering items:", error)
+					vscode.window.showErrorMessage("Failed to filter marketplace items")
+				}
+			}
+			break
+		}
+
+		case "fetchMarketplaceData": {
+			// Fetch marketplace data on demand
+			await provider.fetchMarketplaceData()
+			break
+		}
+
+		case "installMarketplaceItem": {
+			if (marketplaceManager && message.mpItem && message.mpInstallOptions) {
+				try {
+					const configFilePath = await marketplaceManager.installMarketplaceItem(
+						message.mpItem,
+						message.mpInstallOptions,
+					)
+					await provider.postStateToWebview()
+					console.log(`Marketplace item installed and config file opened: ${configFilePath}`)
+
+					// Send success message to webview
+					await provider.postMessageToWebview({
+						type: "marketplaceInstallResult",
+						success: true,
+						slug: message.mpItem.id,
+					})
+				} catch (error) {
+					console.error(`Error installing marketplace item: ${error}`)
+					// Send error message to webview
+					await provider.postMessageToWebview({
+						type: "marketplaceInstallResult",
+						success: false,
+						error: error instanceof Error ? error.message : String(error),
+						slug: message.mpItem.id,
+					})
+				}
+			}
+			break
+		}
+
+		case "removeInstalledMarketplaceItem": {
+			if (marketplaceManager && message.mpItem && message.mpInstallOptions) {
+				try {
+					await marketplaceManager.removeInstalledMarketplaceItem(message.mpItem, message.mpInstallOptions)
+					await provider.postStateToWebview()
+
+					// Send success message to webview
+					await provider.postMessageToWebview({
+						type: "marketplaceRemoveResult",
+						success: true,
+						slug: message.mpItem.id,
+					})
+				} catch (error) {
+					console.error(`Error removing marketplace item: ${error}`)
+
+					// Show error message to user
+					vscode.window.showErrorMessage(
+						`Failed to remove marketplace item: ${error instanceof Error ? error.message : String(error)}`,
+					)
+
+					// Send error message to webview
+					await provider.postMessageToWebview({
+						type: "marketplaceRemoveResult",
+						success: false,
+						error: error instanceof Error ? error.message : String(error),
+						slug: message.mpItem.id,
+					})
+				}
+			} else {
+				// MarketplaceManager not available or missing required parameters
+				const errorMessage = !marketplaceManager
+					? "Marketplace manager is not available"
+					: "Missing required parameters for marketplace item removal"
+				console.error(errorMessage)
+
+				vscode.window.showErrorMessage(errorMessage)
+
+				if (message.mpItem?.id) {
+					await provider.postMessageToWebview({
+						type: "marketplaceRemoveResult",
+						success: false,
+						error: errorMessage,
+						slug: message.mpItem.id,
+					})
+				}
+			}
+			break
+		}
+
+		case "installMarketplaceItemWithParameters": {
+			if (marketplaceManager && message.payload && "item" in message.payload && "parameters" in message.payload) {
+				try {
+					const configFilePath = await marketplaceManager.installMarketplaceItem(message.payload.item, {
+						parameters: message.payload.parameters,
+					})
+					await provider.postStateToWebview()
+					console.log(`Marketplace item with parameters installed and config file opened: ${configFilePath}`)
+				} catch (error) {
+					console.error(`Error installing marketplace item with parameters: ${error}`)
+					vscode.window.showErrorMessage(
+						`Failed to install marketplace item: ${error instanceof Error ? error.message : String(error)}`,
+					)
+				}
+			}
+			break
+		}
+
 		case "switchTab": {
 			if (message.tab) {
+				// Capture tab shown event for all switchTab messages (which are user-initiated).
+				if (TelemetryService.hasInstance()) {
+					TelemetryService.instance.captureTabShown(message.tab)
+				}
+
 				await provider.postMessageToWebview({
 					type: "action",
 					action: "switchTab",
@@ -2623,6 +3549,26 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			await handleOpenSkillFile(provider, message)
 			break
 		}
+		case "requestRules": {
+			await handleRequestRules(provider, getCurrentCwd())
+			break
+		}
+		case "createRule": {
+			await handleCreateRule(provider, getCurrentCwd(), message)
+			break
+		}
+		case "deleteRule": {
+			await handleDeleteRule(provider, getCurrentCwd(), message)
+			break
+		}
+		case "openRuleFile": {
+			await handleOpenRuleFile(provider, getCurrentCwd(), message)
+			break
+		}
+		case "openRulesDirectory": {
+			await handleOpenRulesDirectory(provider, getCurrentCwd(), message)
+			break
+		}
 		case "openCommandFile": {
 			try {
 				if (message.text) {
@@ -2630,7 +3576,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 					const command = await getCommand(getCurrentCwd(), message.text)
 
 					if (command && command.filePath) {
-						openFile(command.filePath)
+						await openFile(command.filePath)
 					} else {
 						vscode.window.showErrorMessage(t("common:errors.command_not_found", { name: message.text }))
 					}
@@ -2676,7 +3622,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 				// Determine the commands directory based on source
 				let commandsDir: string
 				if (source === "global") {
-					const globalConfigDir = getGlobalRooDirectory()
+					const globalConfigDir = path.join(os.homedir(), ".roo")
 					commandsDir = path.join(globalConfigDir, "commands")
 				} else {
 					if (!vscode.workspace.workspaceFolders?.length) {
@@ -2689,7 +3635,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 						vscode.window.showErrorMessage(t("common:errors.no_workspace_for_project_command"))
 						break
 					}
-					commandsDir = path.join(getProjectRooDirectoryForCwd(workspaceRoot), "commands")
+					commandsDir = path.join(workspaceRoot, ".roo", "commands")
 				}
 
 				// Ensure the commands directory exists
@@ -2760,7 +3706,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 				provider.log(`Created new command file: ${filePath}`)
 
 				// Open the new file in the editor
-				openFile(filePath)
+				await openFile(filePath)
 
 				// Refresh commands list
 				const { getCommands } = await import("../../services/command/commands")
@@ -2794,6 +3740,12 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			}
 			break
 		}
+		case "showMdmAuthRequiredNotification": {
+			// Show notification that organization requires authentication
+			vscode.window.showWarningMessage(t("common:mdm.info.organization_requires_auth"))
+			break
+		}
+
 		/**
 		 * Chat Message Queue
 		 */
@@ -2878,7 +3830,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 				const accessToken = await openAiCodexOAuthManager.getAccessToken()
 
 				if (!accessToken) {
-					provider.postMessageToWebview({
+					await provider.postMessageToWebview({
 						type: "openAiCodexRateLimits",
 						error: "Not authenticated with OpenAI Codex",
 					})
@@ -2889,14 +3841,14 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 				const { fetchOpenAiCodexRateLimitInfo } = await import("../../integrations/openai-codex/rate-limits")
 				const rateLimits = await fetchOpenAiCodexRateLimitInfo(accessToken, { accountId })
 
-				provider.postMessageToWebview({
+				await provider.postMessageToWebview({
 					type: "openAiCodexRateLimits",
 					values: rateLimits,
 				})
 			} catch (error) {
 				const errorMessage = error instanceof Error ? error.message : String(error)
 				provider.log(`Error fetching OpenAI Codex rate limits: ${errorMessage}`)
-				provider.postMessageToWebview({
+				await provider.postMessageToWebview({
 					type: "openAiCodexRateLimits",
 					error: errorMessage,
 				})
@@ -3022,7 +3974,7 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 						createNewBranch: message.worktreeCreateNewBranch,
 					},
 					(progress) => {
-						provider.postMessageToWebview({
+						void provider.postMessageToWebview({
 							type: "worktreeCopyProgress",
 							copyProgressBytesCopied: progress.bytesCopied,
 							copyProgressItemName: progress.itemName,
@@ -3239,11 +4191,14 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 			// "vsCodeSetting" |
 			// "indexingStatusUpdate" |
 			// "indexCleared" |
+			// "marketplaceInstallResult" |
 			// "shareTaskSuccess" |
 			// "playSound" |
 			// "draggedImages" |
 			// "setApiConfigPassword" |
 			// "setopenAiCustomModelInfo" |
+			// "marketplaceButtonClicked" |
+			// "cancelMarketplaceInstall" |
 			// "imageGenerationSettings"
 			break
 		}

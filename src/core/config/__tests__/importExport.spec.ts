@@ -6,14 +6,33 @@ import * as path from "path"
 import * as vscode from "vscode"
 
 import type { ProviderName } from "@roo-code/types"
+import { TelemetryService } from "@roo-code/telemetry"
 
-import { importSettings, importSettingsFromFile, importSettingsWithFeedback, exportSettings } from "../importExport"
+import { clearAllMocks } from "../../../test-utils/reset"
+import { makeExtensionContext } from "../../../test-utils/vscode"
+
+import {
+	importSettings,
+	importSettingsFromFile,
+	importSettingsFromPath,
+	importSettingsWithFeedback,
+	exportSettings,
+} from "../importExport"
 import { ProviderSettingsManager } from "../ProviderSettingsManager"
 import { ContextProxy } from "../ContextProxy"
 import { CustomModesManager } from "../CustomModesManager"
 import { safeWriteJson } from "../../../utils/safeWriteJson"
 
 import type { Mock } from "vitest"
+import { providerIdentifiers, retiredProviderIdentifiers } from "@roo-code/types/provider-identifiers"
+
+function createDeferred<T>() {
+	let resolve!: (value: T) => void
+	const promise = new Promise<T>((resolvePromise) => {
+		resolve = resolvePromise
+	})
+	return { promise, resolve }
+}
 
 vi.mock("vscode", () => ({
 	workspace: {
@@ -68,7 +87,10 @@ vi.mock("../../../api", () => ({
 	buildApiHandler: vi.fn().mockImplementation((config) => {
 		// Return different model info based on the provider and model
 		const getModelInfo = () => {
-			if (config.apiProvider === "anthropic" && config.apiModelId === "claude-3-5-sonnet-20241022") {
+			if (
+				config.apiProvider === providerIdentifiers.anthropic &&
+				config.apiModelId === "claude-3-5-sonnet-20241022"
+			) {
 				return {
 					id: "claude-3-5-sonnet-20241022",
 					info: {
@@ -96,11 +118,15 @@ vi.mock("../../../api", () => ({
 describe("importExport", () => {
 	let mockProviderSettingsManager: ReturnType<typeof vi.mocked<ProviderSettingsManager>>
 	let mockContextProxy: ReturnType<typeof vi.mocked<ContextProxy>>
-	let mockExtensionContext: ReturnType<typeof vi.mocked<vscode.ExtensionContext>>
+	let mockExtensionContext: vscode.ExtensionContext
 	let mockCustomModesManager: ReturnType<typeof vi.mocked<CustomModesManager>>
 
 	beforeEach(() => {
-		vi.clearAllMocks()
+		clearAllMocks()
+
+		if (!TelemetryService.hasInstance()) {
+			TelemetryService.createInstance([])
+		}
 
 		mockProviderSettingsManager = {
 			export: vi.fn(),
@@ -111,7 +137,9 @@ describe("importExport", () => {
 		mockContextProxy = {
 			setValues: vi.fn(),
 			setValue: vi.fn(),
-			export: vi.fn().mockImplementation(() => Promise.resolve({})),
+			export: vi.fn().mockImplementation(() => {
+				return Promise.resolve({})
+			}),
 			setProviderSettings: vi.fn(),
 			getValue: vi.fn(),
 		} as unknown as ReturnType<typeof vi.mocked<ContextProxy>>
@@ -122,12 +150,106 @@ describe("importExport", () => {
 
 		const map = new Map<string, string>()
 
-		mockExtensionContext = {
+		// Secrets are Map-backed so real ProviderSettingsManager instances can
+		// round-trip configs; the rest of the context comes from the shared builder.
+		const baseContext = makeExtensionContext()
+		mockExtensionContext = makeExtensionContext({
 			secrets: {
-				get: vi.fn().mockImplementation((key: string) => map.get(key)),
-				store: vi.fn().mockImplementation((key: string, value: string) => map.set(key, value)),
+				...baseContext.secrets,
+				get: vi.fn().mockImplementation((key: string) => {
+					return map.get(key)
+				}),
+				store: vi.fn().mockImplementation((key: string, value: string) => {
+					return map.set(key, value)
+				}),
 			},
-		} as unknown as ReturnType<typeof vi.mocked<vscode.ExtensionContext>>
+		})
+	})
+
+	describe("importSettingsFromPath persistence", () => {
+		const validFileContent = JSON.stringify({
+			providerProfiles: {
+				currentApiConfigName: "test",
+				apiConfigs: {
+					test: { apiProvider: providerIdentifiers.openai, apiKey: "test-key", id: "test-id" },
+				},
+			},
+			globalSettings: { mode: "code" },
+		})
+		const previousProviderProfiles = {
+			currentApiConfigName: "default",
+			apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
+		}
+		const profileMetadata = [
+			{ name: "test", id: "test-id", apiProvider: providerIdentifiers.openai },
+			{ name: "default", id: "default-id", apiProvider: providerIdentifiers.anthropic },
+		]
+
+		beforeEach(() => {
+			;(fs.readFile as Mock).mockResolvedValue(validFileContent)
+			mockProviderSettingsManager.export.mockResolvedValue(previousProviderProfiles)
+			mockProviderSettingsManager.import.mockResolvedValue(undefined)
+			mockProviderSettingsManager.listConfig.mockResolvedValue(profileMetadata)
+			mockContextProxy.setValues.mockResolvedValue(undefined)
+			mockContextProxy.setValue.mockResolvedValue(undefined)
+			mockContextProxy.setProviderSettings.mockResolvedValue(undefined)
+		})
+
+		it("waits for each provider-state write before reporting success", async () => {
+			const currentProfileWrite = createDeferred<void>()
+			const providerSettingsWrite = createDeferred<void>()
+			const profileMetadataWrite = createDeferred<void>()
+			mockContextProxy.setValue.mockImplementation((key) => {
+				if (key === "currentApiConfigName") return currentProfileWrite.promise
+				if (key === "listApiConfigMeta") return profileMetadataWrite.promise
+				return Promise.resolve()
+			})
+			mockContextProxy.setProviderSettings.mockReturnValue(providerSettingsWrite.promise)
+
+			const resultPromise = importSettingsFromPath("/mock/path/settings.json", {
+				providerSettingsManager: mockProviderSettingsManager,
+				contextProxy: mockContextProxy,
+				customModesManager: mockCustomModesManager,
+			})
+			let settled = false
+			void resultPromise.then(() => {
+				settled = true
+			})
+
+			await vi.waitFor(() =>
+				expect(mockContextProxy.setValue).toHaveBeenCalledWith("currentApiConfigName", "test"),
+			)
+			expect(mockContextProxy.setProviderSettings).not.toHaveBeenCalled()
+			expect(settled).toBe(false)
+
+			currentProfileWrite.resolve()
+			await vi.waitFor(() => expect(mockContextProxy.setProviderSettings).toHaveBeenCalled())
+			expect(mockContextProxy.setValue).not.toHaveBeenCalledWith("listApiConfigMeta", expect.anything())
+			expect(settled).toBe(false)
+
+			providerSettingsWrite.resolve()
+			await vi.waitFor(() =>
+				expect(mockContextProxy.setValue).toHaveBeenCalledWith("listApiConfigMeta", profileMetadata),
+			)
+			expect(settled).toBe(false)
+
+			profileMetadataWrite.resolve()
+			await expect(resultPromise).resolves.toMatchObject({ success: true })
+		})
+
+		it("reports failure without continuing after a provider-state write rejects", async () => {
+			mockContextProxy.setValue.mockRejectedValueOnce(new Error("current profile write failed"))
+
+			const result = await importSettingsFromPath("/mock/path/settings.json", {
+				providerSettingsManager: mockProviderSettingsManager,
+				contextProxy: mockContextProxy,
+				customModesManager: mockCustomModesManager,
+			})
+
+			expect(result).toEqual({ success: false, error: "current profile write failed" })
+			expect(mockContextProxy.setProviderSettings).not.toHaveBeenCalled()
+			expect(mockContextProxy.setValue).not.toHaveBeenCalledWith("listApiConfigMeta", expect.anything())
+		})
 	})
 
 	describe("importSettings", () => {
@@ -159,7 +281,9 @@ describe("importExport", () => {
 			const mockFileContent = JSON.stringify({
 				providerProfiles: {
 					currentApiConfigName: "test",
-					apiConfigs: { test: { apiProvider: "openai" as ProviderName, apiKey: "test-key", id: "test-id" } },
+					apiConfigs: {
+						test: { apiProvider: providerIdentifiers.openai, apiKey: "test-key", id: "test-id" },
+					},
 				},
 				globalSettings: { mode: "code", autoApprovalEnabled: true },
 			})
@@ -168,14 +292,14 @@ describe("importExport", () => {
 
 			const previousProviderProfiles = {
 				currentApiConfigName: "default",
-				apiConfigs: { default: { apiProvider: "anthropic" as ProviderName, id: "default-id" } },
+				apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
 			}
 
 			mockProviderSettingsManager.export.mockResolvedValue(previousProviderProfiles)
 
 			mockProviderSettingsManager.listConfig.mockResolvedValue([
-				{ name: "test", id: "test-id", apiProvider: "openai" as ProviderName },
-				{ name: "default", id: "default-id", apiProvider: "anthropic" as ProviderName },
+				{ name: "test", id: "test-id", apiProvider: providerIdentifiers.openai },
+				{ name: "default", id: "default-id", apiProvider: providerIdentifiers.anthropic },
 			])
 
 			mockContextProxy.export.mockResolvedValue({ mode: "code" })
@@ -193,8 +317,8 @@ describe("importExport", () => {
 			expect(mockProviderSettingsManager.import).toHaveBeenCalledWith({
 				currentApiConfigName: "test",
 				apiConfigs: {
-					default: { apiProvider: "anthropic" as ProviderName, id: "default-id" },
-					test: { apiProvider: "openai" as ProviderName, apiKey: "test-key", id: "test-id" },
+					default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" },
+					test: { apiProvider: providerIdentifiers.openai, apiKey: "test-key", id: "test-id" },
 				},
 				modeApiConfigs: {},
 			})
@@ -203,8 +327,8 @@ describe("importExport", () => {
 			expect(mockContextProxy.setValue).toHaveBeenCalledWith("currentApiConfigName", "test")
 
 			expect(mockContextProxy.setValue).toHaveBeenCalledWith("listApiConfigMeta", [
-				{ name: "test", id: "test-id", apiProvider: "openai" as ProviderName },
-				{ name: "default", id: "default-id", apiProvider: "anthropic" as ProviderName },
+				{ name: "test", id: "test-id", apiProvider: providerIdentifiers.openai },
+				{ name: "default", id: "default-id", apiProvider: providerIdentifiers.anthropic },
 			])
 		})
 
@@ -237,7 +361,9 @@ describe("importExport", () => {
 			const mockFileContent = JSON.stringify({
 				providerProfiles: {
 					currentApiConfigName: "test",
-					apiConfigs: { test: { apiProvider: "openai" as ProviderName, apiKey: "test-key", id: "test-id" } },
+					apiConfigs: {
+						test: { apiProvider: providerIdentifiers.openai, apiKey: "test-key", id: "test-id" },
+					},
 				},
 			})
 
@@ -245,14 +371,14 @@ describe("importExport", () => {
 
 			const previousProviderProfiles = {
 				currentApiConfigName: "default",
-				apiConfigs: { default: { apiProvider: "anthropic" as ProviderName, id: "default-id" } },
+				apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
 			}
 
 			mockProviderSettingsManager.export.mockResolvedValue(previousProviderProfiles)
 
 			mockProviderSettingsManager.listConfig.mockResolvedValue([
-				{ name: "test", id: "test-id", apiProvider: "openai" as ProviderName },
-				{ name: "default", id: "default-id", apiProvider: "anthropic" as ProviderName },
+				{ name: "test", id: "test-id", apiProvider: providerIdentifiers.openai },
+				{ name: "default", id: "default-id", apiProvider: providerIdentifiers.anthropic },
 			])
 
 			mockContextProxy.export.mockResolvedValue({ mode: "code" })
@@ -269,8 +395,8 @@ describe("importExport", () => {
 			expect(mockProviderSettingsManager.import).toHaveBeenCalledWith({
 				currentApiConfigName: "test",
 				apiConfigs: {
-					default: { apiProvider: "anthropic" as ProviderName, id: "default-id" },
-					test: { apiProvider: "openai" as ProviderName, apiKey: "test-key", id: "test-id" },
+					default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" },
+					test: { apiProvider: providerIdentifiers.openai, apiKey: "test-key", id: "test-id" },
 				},
 				modeApiConfigs: {},
 			})
@@ -279,8 +405,8 @@ describe("importExport", () => {
 			expect(mockContextProxy.setValues).toHaveBeenCalledWith({})
 			expect(mockContextProxy.setValue).toHaveBeenCalledWith("currentApiConfigName", "test")
 			expect(mockContextProxy.setValue).toHaveBeenCalledWith("listApiConfigMeta", [
-				{ name: "test", id: "test-id", apiProvider: "openai" as ProviderName },
-				{ name: "default", id: "default-id", apiProvider: "anthropic" as ProviderName },
+				{ name: "test", id: "test-id", apiProvider: providerIdentifiers.openai },
+				{ name: "default", id: "default-id", apiProvider: providerIdentifiers.anthropic },
 			])
 		})
 
@@ -320,7 +446,10 @@ describe("importExport", () => {
 
 		it("should not clobber existing api configs", async () => {
 			const providerSettingsManager = new ProviderSettingsManager(mockExtensionContext)
-			await providerSettingsManager.saveConfig("openai", { apiProvider: "openai", id: "openai" })
+			await providerSettingsManager.saveConfig("openai", {
+				apiProvider: providerIdentifiers.openai,
+				id: "openai",
+			})
 
 			const configs = await providerSettingsManager.listConfig()
 			expect(configs[0].name).toBe("default")
@@ -331,7 +460,7 @@ describe("importExport", () => {
 				globalSettings: { mode: "code" },
 				providerProfiles: {
 					currentApiConfigName: "anthropic",
-					apiConfigs: { default: { apiProvider: "anthropic" as const, id: "anthropic" } },
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "anthropic" } },
 				},
 			})
 
@@ -394,7 +523,9 @@ describe("importExport", () => {
 			const mockFileContent = JSON.stringify({
 				providerProfiles: {
 					currentApiConfigName: "test",
-					apiConfigs: { test: { apiProvider: "openai" as ProviderName, apiKey: "test-key", id: "test-id" } },
+					apiConfigs: {
+						test: { apiProvider: providerIdentifiers.openai, apiKey: "test-key", id: "test-id" },
+					},
 				},
 				globalSettings: { mode: "code", autoApprovalEnabled: true },
 			})
@@ -404,13 +535,13 @@ describe("importExport", () => {
 
 			const previousProviderProfiles = {
 				currentApiConfigName: "default",
-				apiConfigs: { default: { apiProvider: "anthropic" as ProviderName, id: "default-id" } },
+				apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
 			}
 
 			mockProviderSettingsManager.export.mockResolvedValue(previousProviderProfiles)
 			mockProviderSettingsManager.listConfig.mockResolvedValue([
-				{ name: "test", id: "test-id", apiProvider: "openai" as ProviderName },
-				{ name: "default", id: "default-id", apiProvider: "anthropic" as ProviderName },
+				{ name: "test", id: "test-id", apiProvider: providerIdentifiers.openai },
+				{ name: "default", id: "default-id", apiProvider: providerIdentifiers.anthropic },
 			])
 			mockContextProxy.export.mockResolvedValue({ mode: "code" })
 
@@ -429,8 +560,8 @@ describe("importExport", () => {
 			expect(mockProviderSettingsManager.import).toHaveBeenCalledWith({
 				currentApiConfigName: "test",
 				apiConfigs: {
-					default: { apiProvider: "anthropic" as ProviderName, id: "default-id" },
-					test: { apiProvider: "openai" as ProviderName, apiKey: "test-key", id: "test-id" },
+					default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" },
+					test: { apiProvider: providerIdentifiers.openai, apiKey: "test-key", id: "test-id" },
 				},
 				modeApiConfigs: {},
 			})
@@ -481,7 +612,7 @@ describe("importExport", () => {
 					currentApiConfigName: "openai-provider",
 					apiConfigs: {
 						"openai-provider": {
-							apiProvider: "openai" as ProviderName,
+							apiProvider: providerIdentifiers.openai,
 							apiModelId: "gpt-4",
 							id: "openai-id",
 							apiKey: "test-key",
@@ -496,13 +627,13 @@ describe("importExport", () => {
 
 			const previousProviderProfiles = {
 				currentApiConfigName: "default",
-				apiConfigs: { default: { apiProvider: "anthropic" as ProviderName, id: "default-id" } },
+				apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
 			}
 
 			mockProviderSettingsManager.export.mockResolvedValue(previousProviderProfiles)
 			mockProviderSettingsManager.listConfig.mockResolvedValue([
-				{ name: "openai-provider", id: "openai-id", apiProvider: "openai" as ProviderName },
-				{ name: "default", id: "default-id", apiProvider: "anthropic" as ProviderName },
+				{ name: "openai-provider", id: "openai-id", apiProvider: providerIdentifiers.openai },
+				{ name: "default", id: "default-id", apiProvider: providerIdentifiers.anthropic },
 			])
 
 			mockContextProxy.export.mockResolvedValue({ mode: "code" })
@@ -520,9 +651,9 @@ describe("importExport", () => {
 			expect(mockProviderSettingsManager.import).toHaveBeenCalledWith({
 				currentApiConfigName: "openai-provider",
 				apiConfigs: {
-					default: { apiProvider: "anthropic" as ProviderName, id: "default-id" },
+					default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" },
 					"openai-provider": {
-						apiProvider: "openai" as ProviderName,
+						apiProvider: providerIdentifiers.openai,
 						apiModelId: "gpt-4",
 						apiKey: "test-key",
 						id: "openai-id",
@@ -545,7 +676,7 @@ describe("importExport", () => {
 						currentApiConfigName: "valid-profile",
 						apiConfigs: {
 							"valid-profile": {
-								apiProvider: "openai" as ProviderName,
+								apiProvider: providerIdentifiers.openai,
 								apiKey: "test-key",
 								id: "valid-id",
 							},
@@ -563,11 +694,11 @@ describe("importExport", () => {
 
 				mockProviderSettingsManager.export.mockResolvedValue({
 					currentApiConfigName: "default",
-					apiConfigs: { default: { apiProvider: "anthropic" as ProviderName, id: "default-id" } },
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
 				})
 				mockProviderSettingsManager.listConfig.mockResolvedValue([
-					{ name: "valid-profile", id: "valid-id", apiProvider: "openai" as ProviderName },
-					{ name: "default", id: "default-id", apiProvider: "anthropic" as ProviderName },
+					{ name: "valid-profile", id: "valid-id", apiProvider: providerIdentifiers.openai },
+					{ name: "default", id: "default-id", apiProvider: providerIdentifiers.anthropic },
 				])
 
 				const result = await importSettings({
@@ -605,7 +736,7 @@ describe("importExport", () => {
 						currentApiConfigName: "valid-profile",
 						apiConfigs: {
 							"valid-profile": {
-								apiProvider: "openai" as ProviderName,
+								apiProvider: providerIdentifiers.openai,
 								apiKey: "test-key",
 								id: "valid-id",
 							},
@@ -623,10 +754,10 @@ describe("importExport", () => {
 
 				mockProviderSettingsManager.export.mockResolvedValue({
 					currentApiConfigName: "default",
-					apiConfigs: { default: { apiProvider: "anthropic" as ProviderName, id: "default-id" } },
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
 				})
 				mockProviderSettingsManager.listConfig.mockResolvedValue([
-					{ name: "valid-profile", id: "valid-id", apiProvider: "openai" as ProviderName },
+					{ name: "valid-profile", id: "valid-id", apiProvider: providerIdentifiers.openai },
 				])
 
 				const result = await importSettings({
@@ -677,7 +808,7 @@ describe("importExport", () => {
 
 				mockProviderSettingsManager.export.mockResolvedValue({
 					currentApiConfigName: "default",
-					apiConfigs: { default: { apiProvider: "anthropic" as ProviderName, id: "default-id" } },
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
 				})
 
 				const result = await importSettings({
@@ -701,7 +832,7 @@ describe("importExport", () => {
 						currentApiConfigName: "valid-profile",
 						apiConfigs: {
 							"valid-profile": {
-								apiProvider: "openai" as ProviderName,
+								apiProvider: providerIdentifiers.openai,
 								apiKey: "test-key",
 								id: "valid-id",
 							},
@@ -720,15 +851,18 @@ describe("importExport", () => {
 
 				mockProviderSettingsManager.export.mockResolvedValue({
 					currentApiConfigName: "default",
-					apiConfigs: { default: { apiProvider: "anthropic" as ProviderName, id: "default-id" } },
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
 				})
 				mockProviderSettingsManager.listConfig.mockResolvedValue([
-					{ name: "valid-profile", id: "valid-id", apiProvider: "openai" as ProviderName },
+					{ name: "valid-profile", id: "valid-id", apiProvider: providerIdentifiers.openai },
 				])
 
+				const seenImportedAt: Array<number | undefined> = []
 				const mockProvider = {
-					settingsImportedAt: 0,
-					postStateToWebview: vi.fn().mockResolvedValue(undefined),
+					settingsImportedAt: undefined as number | undefined,
+					postStateToWebview: vi.fn().mockImplementation(async () => {
+						seenImportedAt.push(mockProvider.settingsImportedAt)
+					}),
 				}
 
 				const showWarningMessageSpy = vi.spyOn(vscode.window, "showWarningMessage").mockResolvedValue(undefined)
@@ -749,7 +883,7 @@ describe("importExport", () => {
 
 				// Should show warning message with short summary (not full details)
 				expect(showWarningMessageSpy).toHaveBeenCalledWith(
-					expect.stringContaining("1 profile had issues during import."),
+					expect.stringContaining("1 item had issues during import."),
 				)
 				expect(showWarningMessageSpy).toHaveBeenCalledWith(
 					expect.stringContaining("See Developer Tools console for details."),
@@ -761,13 +895,65 @@ describe("importExport", () => {
 				)
 				expect(showInfoMessageSpy).not.toHaveBeenCalled()
 
-				// Provider state should still be updated
-				expect(mockProvider.settingsImportedAt).toBeGreaterThan(0)
+				// Provider state should be delivered once, then cleared.
+				expect(seenImportedAt).toHaveLength(1)
+				expect(seenImportedAt[0]).toBeGreaterThan(0)
+				expect(mockProvider.settingsImportedAt).toBeUndefined()
 				expect(mockProvider.postStateToWebview).toHaveBeenCalled()
 
 				showWarningMessageSpy.mockRestore()
 				showInfoMessageSpy.mockRestore()
 				consoleWarnSpy.mockRestore()
+			})
+
+			it("clears settingsImportedAt after posting the imported state so later launches do not replay it", async () => {
+				const filePath = "/mock/path/settings.json"
+				const mockFileContent = JSON.stringify({
+					providerProfiles: {
+						currentApiConfigName: "valid-profile",
+						apiConfigs: {
+							"valid-profile": {
+								apiProvider: providerIdentifiers.openai,
+								apiKey: "test-key",
+								id: "valid-id",
+							},
+						},
+					},
+					globalSettings: { mode: "code" },
+				})
+
+				;(fs.readFile as Mock).mockResolvedValue(mockFileContent)
+				;(fs.access as Mock).mockResolvedValue(undefined)
+
+				mockProviderSettingsManager.export.mockResolvedValue({
+					currentApiConfigName: "default",
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
+				})
+				mockProviderSettingsManager.listConfig.mockResolvedValue([
+					{ name: "valid-profile", id: "valid-id", apiProvider: providerIdentifiers.openai },
+				])
+
+				const seenImportedAt: Array<number | undefined> = []
+				const mockProvider = {
+					settingsImportedAt: undefined as number | undefined,
+					postStateToWebview: vi.fn().mockImplementation(async () => {
+						seenImportedAt.push(mockProvider.settingsImportedAt)
+					}),
+				}
+
+				await importSettingsWithFeedback(
+					{
+						providerSettingsManager: mockProviderSettingsManager,
+						contextProxy: mockContextProxy,
+						customModesManager: mockCustomModesManager,
+						provider: mockProvider,
+					},
+					filePath,
+				)
+
+				expect(seenImportedAt).toHaveLength(1)
+				expect(seenImportedAt[0]).toBeGreaterThan(0)
+				expect(mockProvider.settingsImportedAt).toBeUndefined()
 			})
 
 			it("should handle multiple profiles with mixed valid and invalid providers", async () => {
@@ -778,12 +964,12 @@ describe("importExport", () => {
 						currentApiConfigName: "anthropic-profile",
 						apiConfigs: {
 							"anthropic-profile": {
-								apiProvider: "anthropic" as ProviderName,
+								apiProvider: providerIdentifiers.anthropic,
 								anthropicApiKey: "key-1",
 								id: "anthropic-id",
 							},
 							"openai-profile": {
-								apiProvider: "openai" as ProviderName,
+								apiProvider: providerIdentifiers.openai,
 								apiKey: "key-2",
 								id: "openai-id",
 							},
@@ -806,11 +992,11 @@ describe("importExport", () => {
 
 				mockProviderSettingsManager.export.mockResolvedValue({
 					currentApiConfigName: "default",
-					apiConfigs: { default: { apiProvider: "anthropic" as ProviderName, id: "default-id" } },
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
 				})
 				mockProviderSettingsManager.listConfig.mockResolvedValue([
-					{ name: "anthropic-profile", id: "anthropic-id", apiProvider: "anthropic" as ProviderName },
-					{ name: "openai-profile", id: "openai-id", apiProvider: "openai" as ProviderName },
+					{ name: "anthropic-profile", id: "anthropic-id", apiProvider: providerIdentifiers.anthropic },
+					{ name: "openai-profile", id: "openai-id", apiProvider: providerIdentifiers.openai },
 				])
 
 				const result = await importSettings({
@@ -838,6 +1024,45 @@ describe("importExport", () => {
 				expect(importedProfiles.apiConfigs["another-invalid"].apiProvider).toBeUndefined()
 			})
 
+			it("should downgrade imported Roo profiles without failing the import", async () => {
+				;(vscode.window.showOpenDialog as Mock).mockResolvedValue([{ fsPath: "/mock/path/settings.json" }])
+
+				const mockFileContent = JSON.stringify({
+					providerProfiles: {
+						currentApiConfigName: "router-profile",
+						apiConfigs: {
+							"router-profile": {
+								apiProvider: retiredProviderIdentifiers.roo,
+								apiModelId: "roo/code-supernova",
+								rooApiKey: "router-key",
+								id: "router-id",
+							},
+						},
+					},
+					globalSettings: { mode: "code" },
+				})
+
+				;(fs.readFile as Mock).mockResolvedValue(mockFileContent)
+
+				mockProviderSettingsManager.export.mockResolvedValue({
+					currentApiConfigName: "default",
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
+				})
+
+				const result = await importSettings({
+					providerSettingsManager: mockProviderSettingsManager,
+					contextProxy: mockContextProxy,
+					customModesManager: mockCustomModesManager,
+				})
+
+				expect(result.success).toBe(true)
+				expect((result as { warnings?: string[] }).warnings?.[0]).toContain("Roo Code Router was removed")
+
+				const importedProfiles = mockProviderSettingsManager.import.mock.calls[0][0]
+				expect(importedProfiles.currentApiConfigName).toBe("router-profile")
+				expect(importedProfiles.apiConfigs["router-profile"]).toEqual({ id: "router-id" })
+			})
+
 			it("should fallback currentApiConfigName when the imported current profile was skipped", async () => {
 				;(vscode.window.showOpenDialog as Mock).mockResolvedValue([{ fsPath: "/mock/path/settings.json" }])
 
@@ -852,7 +1077,7 @@ describe("importExport", () => {
 								id: "invalid-current-id",
 							},
 							"valid-fallback-profile": {
-								apiProvider: "openai" as ProviderName,
+								apiProvider: providerIdentifiers.openai,
 								apiKey: "test-key",
 								id: "fallback-id",
 							},
@@ -865,10 +1090,10 @@ describe("importExport", () => {
 
 				mockProviderSettingsManager.export.mockResolvedValue({
 					currentApiConfigName: "default",
-					apiConfigs: { default: { apiProvider: "anthropic" as ProviderName, id: "default-id" } },
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
 				})
 				mockProviderSettingsManager.listConfig.mockResolvedValue([
-					{ name: "valid-fallback-profile", id: "fallback-id", apiProvider: "openai" as ProviderName },
+					{ name: "valid-fallback-profile", id: "fallback-id", apiProvider: providerIdentifiers.openai },
 				])
 
 				const result = await importSettings({
@@ -928,7 +1153,7 @@ describe("importExport", () => {
 				mockProviderSettingsManager.export.mockResolvedValue({
 					currentApiConfigName: "existing-profile",
 					apiConfigs: {
-						"existing-profile": { apiProvider: "anthropic" as ProviderName, id: "existing-id" },
+						"existing-profile": { apiProvider: providerIdentifiers.anthropic, id: "existing-id" },
 					},
 				})
 
@@ -950,7 +1175,7 @@ describe("importExport", () => {
 						currentApiConfigName: "valid-profile",
 						apiConfigs: {
 							"valid-profile": {
-								apiProvider: "openai" as ProviderName,
+								apiProvider: providerIdentifiers.openai,
 								apiKey: "test-key",
 								id: "valid-id",
 							},
@@ -974,10 +1199,10 @@ describe("importExport", () => {
 
 				mockProviderSettingsManager.export.mockResolvedValue({
 					currentApiConfigName: "default",
-					apiConfigs: { default: { apiProvider: "anthropic" as ProviderName, id: "default-id" } },
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
 				})
 				mockProviderSettingsManager.listConfig.mockResolvedValue([
-					{ name: "valid-profile", id: "valid-id", apiProvider: "openai" as ProviderName },
+					{ name: "valid-profile", id: "valid-id", apiProvider: providerIdentifiers.openai },
 				])
 
 				const mockProvider = {
@@ -1000,7 +1225,7 @@ describe("importExport", () => {
 
 				// Should show warning message with plural summary for multiple warnings
 				expect(showWarningMessageSpy).toHaveBeenCalledWith(
-					expect.stringContaining("2 profiles had issues during import."),
+					expect.stringContaining("2 items had issues during import."),
 				)
 				// Should log full details to console
 				expect(consoleWarnSpy).toHaveBeenCalledWith(
@@ -1009,6 +1234,219 @@ describe("importExport", () => {
 						expect.stringContaining("problematic-profile-1"),
 						expect.stringContaining("problematic-profile-2"),
 					]),
+				)
+
+				showWarningMessageSpy.mockRestore()
+				consoleWarnSpy.mockRestore()
+			})
+
+			it("should normalize imageGenerationProvider roo while preserving other global settings", async () => {
+				;(vscode.window.showOpenDialog as Mock).mockResolvedValue([{ fsPath: "/mock/path/settings.json" }])
+
+				const mockFileContent = JSON.stringify({
+					providerProfiles: {
+						currentApiConfigName: "valid-profile",
+						apiConfigs: {
+							"valid-profile": {
+								apiProvider: providerIdentifiers.openai,
+								apiKey: "test-key",
+								id: "valid-id",
+							},
+						},
+					},
+					globalSettings: {
+						imageGenerationProvider: retiredProviderIdentifiers.roo,
+						openRouterImageGenerationSelectedModel: "openrouter/model-1",
+						customInstructions: "Keep this setting",
+					},
+				})
+
+				;(fs.readFile as Mock).mockResolvedValue(mockFileContent)
+				mockProviderSettingsManager.export.mockResolvedValue({
+					currentApiConfigName: "default",
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
+				})
+				mockProviderSettingsManager.listConfig.mockResolvedValue([
+					{ name: "valid-profile", id: "valid-id", apiProvider: providerIdentifiers.openai },
+				])
+
+				const result = await importSettings({
+					providerSettingsManager: mockProviderSettingsManager,
+					contextProxy: mockContextProxy,
+					customModesManager: mockCustomModesManager,
+				})
+
+				expect(result.success).toBe(true)
+				expect((result as { warnings?: string[] }).warnings).toEqual(
+					expect.arrayContaining([
+						expect.stringContaining("globalSettings.imageGenerationProvider"),
+						expect.stringContaining('unsupported value "roo"'),
+					]),
+				)
+
+				const importedGlobalSettings = mockContextProxy.setValues.mock.calls[0][0]
+				expect(importedGlobalSettings).toHaveProperty("imageGenerationProvider", undefined)
+				expect(importedGlobalSettings.openRouterImageGenerationSelectedModel).toBe("openrouter/model-1")
+				expect(importedGlobalSettings.customInstructions).toBe("Keep this setting")
+			})
+
+			it("should partially import valid global settings when invalid top-level keys are present", async () => {
+				;(vscode.window.showOpenDialog as Mock).mockResolvedValue([{ fsPath: "/mock/path/settings.json" }])
+
+				const mockFileContent = JSON.stringify({
+					providerProfiles: {
+						currentApiConfigName: "valid-profile",
+						apiConfigs: {
+							"valid-profile": {
+								apiProvider: providerIdentifiers.openai,
+								apiKey: "test-key",
+								id: "valid-id",
+							},
+						},
+					},
+					globalSettings: {
+						customInstructions: "Keep this setting",
+						autoApprovalEnabled: true,
+						requestDelaySeconds: "slow",
+						telemetrySetting: "maybe",
+					},
+				})
+
+				;(fs.readFile as Mock).mockResolvedValue(mockFileContent)
+				mockProviderSettingsManager.export.mockResolvedValue({
+					currentApiConfigName: "default",
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
+				})
+				mockProviderSettingsManager.listConfig.mockResolvedValue([
+					{ name: "valid-profile", id: "valid-id", apiProvider: providerIdentifiers.openai },
+				])
+
+				const result = await importSettings({
+					providerSettingsManager: mockProviderSettingsManager,
+					contextProxy: mockContextProxy,
+					customModesManager: mockCustomModesManager,
+				})
+
+				expect(result.success).toBe(true)
+				expect((result as { warnings?: string[] }).warnings).toEqual(
+					expect.arrayContaining([
+						expect.stringContaining("globalSettings.requestDelaySeconds"),
+						expect.stringContaining("globalSettings.telemetrySetting"),
+					]),
+				)
+
+				const importedGlobalSettings = mockContextProxy.setValues.mock.calls[0][0]
+				expect(importedGlobalSettings).toEqual({
+					customInstructions: "Keep this setting",
+					autoApprovalEnabled: true,
+				})
+			})
+
+			it("should skip invalid customModes without aborting unrelated settings import", async () => {
+				;(vscode.window.showOpenDialog as Mock).mockResolvedValue([{ fsPath: "/mock/path/settings.json" }])
+
+				const mockFileContent = JSON.stringify({
+					providerProfiles: {
+						currentApiConfigName: "valid-profile",
+						apiConfigs: {
+							"valid-profile": {
+								apiProvider: providerIdentifiers.openai,
+								apiKey: "test-key",
+								id: "valid-id",
+							},
+						},
+					},
+					globalSettings: {
+						customInstructions: "Keep this setting",
+						customModes: [
+							{
+								slug: "broken-mode",
+								name: "",
+								roleDefinition: "",
+								groups: ["invalid-group"],
+							},
+						],
+					},
+				})
+
+				;(fs.readFile as Mock).mockResolvedValue(mockFileContent)
+				mockProviderSettingsManager.export.mockResolvedValue({
+					currentApiConfigName: "default",
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
+				})
+				mockProviderSettingsManager.listConfig.mockResolvedValue([
+					{ name: "valid-profile", id: "valid-id", apiProvider: providerIdentifiers.openai },
+				])
+
+				const result = await importSettings({
+					providerSettingsManager: mockProviderSettingsManager,
+					contextProxy: mockContextProxy,
+					customModesManager: mockCustomModesManager,
+				})
+
+				expect(result.success).toBe(true)
+				expect((result as { warnings?: string[] }).warnings).toEqual(
+					expect.arrayContaining([expect.stringContaining("globalSettings.customModes")]),
+				)
+				expect(mockCustomModesManager.updateCustomMode).not.toHaveBeenCalled()
+				expect(mockContextProxy.setValues).toHaveBeenCalledWith({
+					customInstructions: "Keep this setting",
+				})
+			})
+
+			it("should use generic warning wording when only global settings have issues", async () => {
+				const filePath = "/mock/path/settings.json"
+				const mockFileContent = JSON.stringify({
+					providerProfiles: {
+						currentApiConfigName: "valid-profile",
+						apiConfigs: {
+							"valid-profile": {
+								apiProvider: providerIdentifiers.openai,
+								apiKey: "test-key",
+								id: "valid-id",
+							},
+						},
+					},
+					globalSettings: {
+						requestDelaySeconds: "slow",
+					},
+				})
+
+				;(fs.readFile as Mock).mockResolvedValue(mockFileContent)
+				;(fs.access as Mock).mockResolvedValue(undefined)
+				mockProviderSettingsManager.export.mockResolvedValue({
+					currentApiConfigName: "default",
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
+				})
+				mockProviderSettingsManager.listConfig.mockResolvedValue([
+					{ name: "valid-profile", id: "valid-id", apiProvider: providerIdentifiers.openai },
+				])
+
+				const mockProvider = {
+					settingsImportedAt: 0,
+					postStateToWebview: vi.fn().mockResolvedValue(undefined),
+				}
+
+				const showWarningMessageSpy = vi.spyOn(vscode.window, "showWarningMessage").mockResolvedValue(undefined)
+				const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+
+				await importSettingsWithFeedback(
+					{
+						providerSettingsManager: mockProviderSettingsManager,
+						contextProxy: mockContextProxy,
+						customModesManager: mockCustomModesManager,
+						provider: mockProvider,
+					},
+					filePath,
+				)
+
+				expect(showWarningMessageSpy).toHaveBeenCalledWith(
+					expect.stringContaining("1 item had issues during import."),
+				)
+				expect(showWarningMessageSpy).not.toHaveBeenCalledWith(expect.stringContaining("profile had issues"))
+				expect(consoleWarnSpy).toHaveBeenCalledWith(
+					"Settings import completed with warnings:",
+					expect.arrayContaining([expect.stringContaining("globalSettings.requestDelaySeconds")]),
 				)
 
 				showWarningMessageSpy.mockRestore()
@@ -1038,12 +1476,12 @@ describe("importExport", () => {
 
 		it("should export settings to the selected file location", async () => {
 			;(vscode.window.showSaveDialog as Mock).mockResolvedValue({
-				fsPath: "/mock/path/roo-code-settings.json",
+				fsPath: "/mock/path/zoo-code-settings.json",
 			})
 
 			const mockProviderProfiles = {
 				currentApiConfigName: "test",
-				apiConfigs: { test: { apiProvider: "openai" as ProviderName, id: "test-id" } },
+				apiConfigs: { test: { apiProvider: providerIdentifiers.openai, id: "test-id" } },
 				migrations: { rateLimitSecondsMigrated: false },
 			}
 
@@ -1065,7 +1503,7 @@ describe("importExport", () => {
 			expect(mockContextProxy.export).toHaveBeenCalled()
 			expect(fs.mkdir).toHaveBeenCalledWith("/mock/path", { recursive: true })
 
-			expect(safeWriteJson).toHaveBeenCalledWith("/mock/path/roo-code-settings.json", {
+			expect(safeWriteJson).toHaveBeenCalledWith("/mock/path/zoo-code-settings.json", {
 				providerProfiles: mockProviderProfiles,
 				globalSettings: mockGlobalSettings,
 			})
@@ -1073,12 +1511,12 @@ describe("importExport", () => {
 
 		it("should include globalSettings when allowedMaxRequests is null", async () => {
 			;(vscode.window.showSaveDialog as Mock).mockResolvedValue({
-				fsPath: "/mock/path/roo-code-settings.json",
+				fsPath: "/mock/path/zoo-code-settings.json",
 			})
 
 			const mockProviderProfiles = {
 				currentApiConfigName: "test",
-				apiConfigs: { test: { apiProvider: "openai" as ProviderName, id: "test-id" } },
+				apiConfigs: { test: { apiProvider: providerIdentifiers.openai, id: "test-id" } },
 				migrations: { rateLimitSecondsMigrated: false },
 			}
 
@@ -1097,7 +1535,7 @@ describe("importExport", () => {
 				contextProxy: mockContextProxy,
 			})
 
-			expect(safeWriteJson).toHaveBeenCalledWith("/mock/path/roo-code-settings.json", {
+			expect(safeWriteJson).toHaveBeenCalledWith("/mock/path/zoo-code-settings.json", {
 				providerProfiles: mockProviderProfiles,
 				globalSettings: mockGlobalSettings,
 			})
@@ -1105,12 +1543,12 @@ describe("importExport", () => {
 
 		it("should handle errors during the export process", async () => {
 			;(vscode.window.showSaveDialog as Mock).mockResolvedValue({
-				fsPath: "/mock/path/roo-code-settings.json",
+				fsPath: "/mock/path/zoo-code-settings.json",
 			})
 
 			mockProviderSettingsManager.export.mockResolvedValue({
 				currentApiConfigName: "test",
-				apiConfigs: { test: { apiProvider: "openai" as ProviderName, id: "test-id" } },
+				apiConfigs: { test: { apiProvider: providerIdentifiers.openai, id: "test-id" } },
 				migrations: { rateLimitSecondsMigrated: false },
 			})
 
@@ -1135,12 +1573,12 @@ describe("importExport", () => {
 
 		it("should handle errors during directory creation", async () => {
 			;(vscode.window.showSaveDialog as Mock).mockResolvedValue({
-				fsPath: "/mock/path/roo-code-settings.json",
+				fsPath: "/mock/path/zoo-code-settings.json",
 			})
 
 			mockProviderSettingsManager.export.mockResolvedValue({
 				currentApiConfigName: "test",
-				apiConfigs: { test: { apiProvider: "openai" as ProviderName, id: "test-id" } },
+				apiConfigs: { test: { apiProvider: providerIdentifiers.openai, id: "test-id" } },
 				migrations: { rateLimitSecondsMigrated: false },
 			})
 
@@ -1172,25 +1610,25 @@ describe("importExport", () => {
 				defaultUri: expect.anything(),
 			})
 
-			expect(vscode.Uri.file).toHaveBeenCalledWith(path.join("/mock/home", "Downloads", "roo-code-settings.json"))
+			expect(vscode.Uri.file).toHaveBeenCalledWith(path.join("/mock/home", "Downloads", "zoo-code-settings.json"))
 		})
 
 		describe("codebase indexing export", () => {
 			it("should export correct base URL for OpenAI Compatible provider", async () => {
 				;(vscode.window.showSaveDialog as Mock).mockResolvedValue({
-					fsPath: "/mock/path/roo-code-settings.json",
+					fsPath: "/mock/path/zoo-code-settings.json",
 				})
 
 				const mockProviderProfiles = {
 					currentApiConfigName: "openai-compatible-provider",
 					apiConfigs: {
 						"openai-compatible-provider": {
-							apiProvider: "openai" as ProviderName,
+							apiProvider: providerIdentifiers.openai,
 							id: "openai-compatible-id",
 							// Remove OpenAI Compatible settings from provider profile
 						},
 						"ollama-provider": {
-							apiProvider: "ollama" as ProviderName,
+							apiProvider: providerIdentifiers.ollama,
 							id: "ollama-id",
 							codebaseIndexOllamaBaseUrl: "http://localhost:11434",
 						},
@@ -1220,7 +1658,7 @@ describe("importExport", () => {
 					contextProxy: mockContextProxy,
 				})
 
-				expect(safeWriteJson).toHaveBeenCalledWith("/mock/path/roo-code-settings.json", {
+				expect(safeWriteJson).toHaveBeenCalledWith("/mock/path/zoo-code-settings.json", {
 					providerProfiles: mockProviderProfiles,
 					globalSettings: mockGlobalSettings,
 				})
@@ -1228,14 +1666,14 @@ describe("importExport", () => {
 
 			it("should export model dimension for OpenAI Compatible provider", async () => {
 				;(vscode.window.showSaveDialog as Mock).mockResolvedValue({
-					fsPath: "/mock/path/roo-code-settings.json",
+					fsPath: "/mock/path/zoo-code-settings.json",
 				})
 
 				const mockProviderProfiles = {
 					currentApiConfigName: "test-provider",
 					apiConfigs: {
 						"test-provider": {
-							apiProvider: "openai" as ProviderName,
+							apiProvider: providerIdentifiers.openai,
 							id: "test-id",
 							// Remove OpenAI Compatible settings from provider profile
 						},
@@ -1275,24 +1713,24 @@ describe("importExport", () => {
 
 			it("should not mix settings between different providers", async () => {
 				;(vscode.window.showSaveDialog as Mock).mockResolvedValue({
-					fsPath: "/mock/path/roo-code-settings.json",
+					fsPath: "/mock/path/zoo-code-settings.json",
 				})
 
 				const mockProviderProfiles = {
 					currentApiConfigName: "openai-compatible-provider",
 					apiConfigs: {
 						"openai-compatible-provider": {
-							apiProvider: "openai" as ProviderName,
+							apiProvider: providerIdentifiers.openai,
 							id: "openai-compatible-id",
 							// Remove OpenAI Compatible settings from provider profile
 						},
 						"ollama-provider": {
-							apiProvider: "ollama" as ProviderName,
+							apiProvider: providerIdentifiers.ollama,
 							id: "ollama-id",
 							codebaseIndexOllamaBaseUrl: "http://localhost:11434",
 						},
 						"anthropic-provider": {
-							apiProvider: "anthropic" as ProviderName,
+							apiProvider: providerIdentifiers.anthropic,
 							id: "anthropic-id",
 						},
 					},
@@ -1335,14 +1773,14 @@ describe("importExport", () => {
 
 			it("should handle missing provider-specific settings gracefully", async () => {
 				;(vscode.window.showSaveDialog as Mock).mockResolvedValue({
-					fsPath: "/mock/path/roo-code-settings.json",
+					fsPath: "/mock/path/zoo-code-settings.json",
 				})
 
 				const mockProviderProfiles = {
 					currentApiConfigName: "incomplete-provider",
 					apiConfigs: {
 						"incomplete-provider": {
-							apiProvider: "openai" as ProviderName,
+							apiProvider: providerIdentifiers.openai,
 							id: "incomplete-id",
 							// Missing codebaseIndexOpenAiCompatibleBaseUrl and dimension
 						},
@@ -1373,7 +1811,7 @@ describe("importExport", () => {
 				})
 
 				// Should not throw an error and should preserve original settings
-				expect(safeWriteJson).toHaveBeenCalledWith("/mock/path/roo-code-settings.json", {
+				expect(safeWriteJson).toHaveBeenCalledWith("/mock/path/zoo-code-settings.json", {
 					providerProfiles: mockProviderProfiles,
 					globalSettings: mockGlobalSettings, // Should remain unchanged
 				})
@@ -1381,14 +1819,14 @@ describe("importExport", () => {
 
 			it("should maintain backward compatibility with existing exports", async () => {
 				;(vscode.window.showSaveDialog as Mock).mockResolvedValue({
-					fsPath: "/mock/path/roo-code-settings.json",
+					fsPath: "/mock/path/zoo-code-settings.json",
 				})
 
 				const mockProviderProfiles = {
 					currentApiConfigName: "openai-provider",
 					apiConfigs: {
 						"openai-provider": {
-							apiProvider: "openai" as ProviderName,
+							apiProvider: providerIdentifiers.openai,
 							id: "openai-id",
 							// Regular OpenAI provider without OpenAI Compatible settings
 						},
@@ -1400,7 +1838,7 @@ describe("importExport", () => {
 					mode: "code",
 					codebaseIndexConfig: {
 						codebaseIndexEnabled: true,
-						codebaseIndexEmbedderProvider: "openai" as const, // Not openai-compatible
+						codebaseIndexEmbedderProvider: providerIdentifiers.openai, // Not openai-compatible
 						codebaseIndexEmbedderModelId: "text-embedding-ada-002",
 						codebaseIndexEmbedderBaseUrl: "https://api.openai.com/v1",
 					},
@@ -1416,7 +1854,7 @@ describe("importExport", () => {
 				})
 
 				// Should not modify settings for non-openai-compatible providers
-				expect(safeWriteJson).toHaveBeenCalledWith("/mock/path/roo-code-settings.json", {
+				expect(safeWriteJson).toHaveBeenCalledWith("/mock/path/zoo-code-settings.json", {
 					providerProfiles: mockProviderProfiles,
 					globalSettings: mockGlobalSettings, // Should remain unchanged
 				})
@@ -1424,14 +1862,14 @@ describe("importExport", () => {
 
 			it("should handle missing current provider gracefully", async () => {
 				;(vscode.window.showSaveDialog as Mock).mockResolvedValue({
-					fsPath: "/mock/path/roo-code-settings.json",
+					fsPath: "/mock/path/zoo-code-settings.json",
 				})
 
 				const mockProviderProfiles = {
 					currentApiConfigName: "nonexistent-provider",
 					apiConfigs: {
 						"other-provider": {
-							apiProvider: "openai" as ProviderName,
+							apiProvider: providerIdentifiers.openai,
 							id: "other-id",
 						},
 					},
@@ -1461,7 +1899,7 @@ describe("importExport", () => {
 				})
 
 				// Should not throw an error and should preserve original settings
-				expect(safeWriteJson).toHaveBeenCalledWith("/mock/path/roo-code-settings.json", {
+				expect(safeWriteJson).toHaveBeenCalledWith("/mock/path/zoo-code-settings.json", {
 					providerProfiles: mockProviderProfiles,
 					globalSettings: mockGlobalSettings, // Should remain unchanged
 				})
@@ -1477,7 +1915,7 @@ describe("importExport", () => {
 						currentApiConfigName: "openai-compatible-provider",
 						apiConfigs: {
 							"openai-compatible-provider": {
-								apiProvider: "openai" as ProviderName,
+								apiProvider: providerIdentifiers.openai,
 								id: "openai-compatible-id",
 								// Provider-specific settings remain in provider profile
 								codebaseIndexOpenAiCompatibleBaseUrl: "https://old-url.example.com/v1",
@@ -1504,7 +1942,7 @@ describe("importExport", () => {
 
 				const previousProviderProfiles = {
 					currentApiConfigName: "default",
-					apiConfigs: { default: { apiProvider: "anthropic" as ProviderName, id: "default-id" } },
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
 				}
 
 				mockProviderSettingsManager.export.mockResolvedValue(previousProviderProfiles)
@@ -1512,9 +1950,9 @@ describe("importExport", () => {
 					{
 						name: "openai-compatible-provider",
 						id: "openai-compatible-id",
-						apiProvider: "openai" as ProviderName,
+						apiProvider: providerIdentifiers.openai,
 					},
-					{ name: "default", id: "default-id", apiProvider: "anthropic" as ProviderName },
+					{ name: "default", id: "default-id", apiProvider: providerIdentifiers.anthropic },
 				])
 
 				const result = await importSettings({
@@ -1552,7 +1990,7 @@ describe("importExport", () => {
 						currentApiConfigName: "openai-compatible-provider",
 						apiConfigs: {
 							"openai-compatible-provider": {
-								apiProvider: "openai" as ProviderName,
+								apiProvider: providerIdentifiers.openai,
 								id: "openai-compatible-id",
 							},
 						},
@@ -1573,7 +2011,7 @@ describe("importExport", () => {
 
 				const previousProviderProfiles = {
 					currentApiConfigName: "default",
-					apiConfigs: { default: { apiProvider: "anthropic" as ProviderName, id: "default-id" } },
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
 				}
 
 				mockProviderSettingsManager.export.mockResolvedValue(previousProviderProfiles)
@@ -1581,7 +2019,7 @@ describe("importExport", () => {
 					{
 						name: "openai-compatible-provider",
 						id: "openai-compatible-id",
-						apiProvider: "openai" as ProviderName,
+						apiProvider: providerIdentifiers.openai,
 					},
 				])
 
@@ -1603,7 +2041,7 @@ describe("importExport", () => {
 						currentApiConfigName: "anthropic-provider",
 						apiConfigs: {
 							"anthropic-provider": {
-								apiProvider: "anthropic" as ProviderName,
+								apiProvider: providerIdentifiers.anthropic,
 								id: "anthropic-id",
 							},
 						},
@@ -1613,7 +2051,7 @@ describe("importExport", () => {
 						mode: "code",
 						codebaseIndexConfig: {
 							codebaseIndexEnabled: true,
-							codebaseIndexEmbedderProvider: "openai" as const, // Not openai-compatible
+							codebaseIndexEmbedderProvider: providerIdentifiers.openai, // Not openai-compatible
 							codebaseIndexEmbedderModelId: "text-embedding-ada-002",
 							codebaseIndexEmbedderBaseUrl: "https://api.openai.com/v1",
 							codebaseIndexEmbedderModelDimension: 1536,
@@ -1625,12 +2063,12 @@ describe("importExport", () => {
 
 				const previousProviderProfiles = {
 					currentApiConfigName: "default",
-					apiConfigs: { default: { apiProvider: "anthropic" as ProviderName, id: "default-id" } },
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
 				}
 
 				mockProviderSettingsManager.export.mockResolvedValue(previousProviderProfiles)
 				mockProviderSettingsManager.listConfig.mockResolvedValue([
-					{ name: "anthropic-provider", id: "anthropic-id", apiProvider: "anthropic" as ProviderName },
+					{ name: "anthropic-provider", id: "anthropic-id", apiProvider: providerIdentifiers.anthropic },
 				])
 
 				const result = await importSettings({
@@ -1661,7 +2099,7 @@ describe("importExport", () => {
 				currentApiConfigName: "test-openai-compatible",
 				apiConfigs: {
 					"test-openai-compatible": {
-						apiProvider: "openai" as ProviderName,
+						apiProvider: providerIdentifiers.openai,
 						id: "test-id",
 						// Remove OpenAI Compatible settings from provider profile
 					},
@@ -1712,13 +2150,13 @@ describe("importExport", () => {
 			;(fs.readFile as Mock).mockResolvedValue(exportedFileContent)
 
 			// Reset mocks for import
-			vi.clearAllMocks()
+			clearAllMocks()
 			mockProviderSettingsManager.export.mockResolvedValue({
 				currentApiConfigName: "default",
-				apiConfigs: { default: { apiProvider: "anthropic" as ProviderName, id: "default-id" } },
+				apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
 			})
 			mockProviderSettingsManager.listConfig.mockResolvedValue([
-				{ name: "test-openai-compatible", id: "test-id", apiProvider: "openai" as ProviderName },
+				{ name: "test-openai-compatible", id: "test-id", apiProvider: providerIdentifiers.openai },
 			])
 
 			// Step 7: Import the settings back
@@ -1754,7 +2192,7 @@ describe("importExport", () => {
 				currentApiConfigName: "test-openai-compatible",
 				apiConfigs: {
 					"test-openai-compatible": {
-						apiProvider: "openai" as ProviderName,
+						apiProvider: providerIdentifiers.openai,
 						id: "test-id",
 						// Remove OpenAI Compatible settings from provider profile
 					},
@@ -1800,13 +2238,13 @@ describe("importExport", () => {
 			;(fs.readFile as Mock).mockResolvedValue(exportedFileContent)
 
 			// Reset mocks for import
-			vi.clearAllMocks()
+			clearAllMocks()
 			mockProviderSettingsManager.export.mockResolvedValue({
 				currentApiConfigName: "default",
-				apiConfigs: { default: { apiProvider: "anthropic" as ProviderName, id: "default-id" } },
+				apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
 			})
 			mockProviderSettingsManager.listConfig.mockResolvedValue([
-				{ name: "test-openai-compatible", id: "test-id", apiProvider: "openai" as ProviderName },
+				{ name: "test-openai-compatible", id: "test-id", apiProvider: providerIdentifiers.openai },
 			])
 
 			// Import the settings back
@@ -1829,7 +2267,7 @@ describe("importExport", () => {
 				currentApiConfigName: "test-openai-compatible",
 				apiConfigs: {
 					"test-openai-compatible": {
-						apiProvider: "openai" as ProviderName,
+						apiProvider: providerIdentifiers.openai,
 						id: "test-id",
 						// Remove OpenAI Compatible settings from provider profile
 					},
@@ -1888,13 +2326,13 @@ describe("importExport", () => {
 					currentApiConfigName: "provider-a",
 					apiConfigs: {
 						"provider-a": {
-							apiProvider: "openai" as ProviderName,
+							apiProvider: providerIdentifiers.openai,
 							id: "provider-a-id",
 							codebaseIndexOpenAiCompatibleBaseUrl: "https://api-a.example.com/v1",
 							codebaseIndexOpenAiCompatibleModelDimension: 1536,
 						},
 						"provider-b": {
-							apiProvider: "anthropic" as ProviderName,
+							apiProvider: providerIdentifiers.anthropic,
 							id: "provider-b-id",
 						},
 					},
@@ -1917,7 +2355,7 @@ describe("importExport", () => {
 				currentApiConfigName: "provider-b", // Different from exported settings!
 				apiConfigs: {
 					"provider-b": {
-						apiProvider: "anthropic" as ProviderName,
+						apiProvider: providerIdentifiers.anthropic,
 						id: "provider-b-id",
 					},
 				},
@@ -1929,8 +2367,8 @@ describe("importExport", () => {
 
 			mockProviderSettingsManager.export.mockResolvedValue(currentProviderProfiles)
 			mockProviderSettingsManager.listConfig.mockResolvedValue([
-				{ name: "provider-a", id: "provider-a-id", apiProvider: "openai" as ProviderName },
-				{ name: "provider-b", id: "provider-b-id", apiProvider: "anthropic" as ProviderName },
+				{ name: "provider-a", id: "provider-a-id", apiProvider: providerIdentifiers.openai },
+				{ name: "provider-b", id: "provider-b-id", apiProvider: providerIdentifiers.anthropic },
 			])
 
 			// Step 4: Import the settings
@@ -1967,12 +2405,12 @@ describe("importExport", () => {
 					currentApiConfigName: "openai-compatible-provider",
 					apiConfigs: {
 						"openai-compatible-provider": {
-							apiProvider: "openai" as ProviderName,
+							apiProvider: providerIdentifiers.openai,
 							id: "openai-compatible-id",
 							// NO OpenAI Compatible settings here in the fixed version
 						},
 						"anthropic-provider": {
-							apiProvider: "anthropic" as ProviderName,
+							apiProvider: providerIdentifiers.anthropic,
 							id: "anthropic-id",
 						},
 					},
@@ -1997,7 +2435,7 @@ describe("importExport", () => {
 				currentApiConfigName: "anthropic-provider",
 				apiConfigs: {
 					"anthropic-provider": {
-						apiProvider: "anthropic" as ProviderName,
+						apiProvider: providerIdentifiers.anthropic,
 						id: "anthropic-id",
 					},
 				},
@@ -2011,9 +2449,9 @@ describe("importExport", () => {
 				{
 					name: "openai-compatible-provider",
 					id: "openai-compatible-id",
-					apiProvider: "openai" as ProviderName,
+					apiProvider: providerIdentifiers.openai,
 				},
-				{ name: "anthropic-provider", id: "anthropic-id", apiProvider: "anthropic" as ProviderName },
+				{ name: "anthropic-provider", id: "anthropic-id", apiProvider: providerIdentifiers.anthropic },
 			])
 
 			const importResult = await importSettings({
@@ -2052,11 +2490,11 @@ describe("importExport", () => {
 					currentApiConfigName: "anthropic-provider",
 					apiConfigs: {
 						"anthropic-provider": {
-							apiProvider: "anthropic" as ProviderName,
+							apiProvider: providerIdentifiers.anthropic,
 							id: "anthropic-id",
 						},
 						"openai-compatible-provider": {
-							apiProvider: "openai" as ProviderName,
+							apiProvider: providerIdentifiers.openai,
 							id: "openai-compatible-id",
 							// NO OpenAI Compatible settings in provider profiles
 						},
@@ -2082,7 +2520,7 @@ describe("importExport", () => {
 				currentApiConfigName: "default",
 				apiConfigs: {
 					default: {
-						apiProvider: "openai" as ProviderName,
+						apiProvider: providerIdentifiers.openai,
 						id: "default-id",
 					},
 				},
@@ -2093,13 +2531,13 @@ describe("importExport", () => {
 
 			mockProviderSettingsManager.export.mockResolvedValue(currentProviderProfiles)
 			mockProviderSettingsManager.listConfig.mockResolvedValue([
-				{ name: "anthropic-provider", id: "anthropic-id", apiProvider: "anthropic" as ProviderName },
+				{ name: "anthropic-provider", id: "anthropic-id", apiProvider: providerIdentifiers.anthropic },
 				{
 					name: "openai-compatible-provider",
 					id: "openai-compatible-id",
-					apiProvider: "openai" as ProviderName,
+					apiProvider: providerIdentifiers.openai,
 				},
-				{ name: "default", id: "default-id", apiProvider: "openai" as ProviderName },
+				{ name: "default", id: "default-id", apiProvider: providerIdentifiers.openai },
 			])
 
 			const importResult = await importSettings({
@@ -2134,7 +2572,7 @@ describe("importExport", () => {
 			// when the OpenAI Compatible settings are stored in global state via contextProxy
 
 			;(vscode.window.showSaveDialog as Mock).mockResolvedValue({
-				fsPath: "/mock/path/roo-code-settings.json",
+				fsPath: "/mock/path/zoo-code-settings.json",
 			})
 
 			// Set up provider profiles - note that the OpenAI Compatible provider does NOT have
@@ -2144,7 +2582,7 @@ describe("importExport", () => {
 				currentApiConfigName: "openrouter-provider", // Current provider is OpenRouter
 				apiConfigs: {
 					"openrouter-provider": {
-						apiProvider: "openrouter" as ProviderName,
+						apiProvider: providerIdentifiers.openrouter,
 						id: "openrouter-id",
 						// OpenRouter doesn't have OpenAI Compatible fields
 					},
@@ -2192,20 +2630,14 @@ describe("importExport", () => {
 			{
 				testCase: "supportsReasoningBudget is false",
 				providerName: "deepseek-provider",
-				modelId: "deepseek-chat",
+				modelId: "deepseek-v4-flash",
 				providerId: "deepseek-id",
 			},
 			{
 				testCase: "requiredReasoningBudget is false",
 				providerName: "deepseek-provider-2",
-				modelId: "deepseek-coder",
+				modelId: "deepseek-v4-pro",
 				providerId: "deepseek-id-2",
-			},
-			{
-				testCase: "both supportsReasoningBudget and requiredReasoningBudget are false",
-				providerName: "deepseek-provider-3",
-				modelId: "deepseek-reasoner",
-				providerId: "deepseek-id-3",
 			},
 		])(
 			"should exclude modelMaxTokens and modelMaxThinkingTokens when $testCase",
@@ -2214,7 +2646,7 @@ describe("importExport", () => {
 				// Using deepseek provider which uses apiModelId and has supportsReasoningBudget: false
 
 				;(vscode.window.showSaveDialog as Mock).mockResolvedValue({
-					fsPath: "/mock/path/roo-code-settings.json",
+					fsPath: "/mock/path/zoo-code-settings.json",
 				})
 
 				// Use a real ProviderSettingsManager instance to test the actual filtering logic
@@ -2225,7 +2657,7 @@ describe("importExport", () => {
 
 				// Save a deepseek provider config with token fields
 				await realProviderSettingsManager.saveConfig(providerName, {
-					apiProvider: "deepseek" as ProviderName,
+					apiProvider: providerIdentifiers.deepseek,
 					apiModelId: modelId,
 					id: providerId,
 					deepSeekApiKey: "test-key",

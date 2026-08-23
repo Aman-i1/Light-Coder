@@ -1,5 +1,5 @@
 export { getRulesSection } from "./rules"
-export { getSystemInfoSection, getModelCapabilitiesSection } from "./system-info"
+export { getSystemInfoSection } from "./system-info"
 export { getObjectiveSection } from "./objective"
 export { addCustomInstructions } from "./custom-instructions"
 export { getSharedToolUseSection } from "./tool-use"

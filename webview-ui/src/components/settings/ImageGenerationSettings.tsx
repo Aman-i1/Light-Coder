@@ -1,6 +1,5 @@
 import React, { useMemo } from "react"
 import { VSCodeCheckbox, VSCodeTextField, VSCodeDropdown, VSCodeOption } from "@vscode/webview-ui-toolkit/react"
-import { Check, TriangleAlert } from "lucide-react"
 import { IMAGE_GENERATION_MODELS, type ImageGenerationProvider, getImageGenerationProvider } from "@roo-code/types"
 import { useAppTranslation } from "@/i18n/TranslationContext"
 
@@ -172,16 +171,14 @@ export const ImageGenerationSettings = ({
 
 					{/* Status Message */}
 					{enabled && !isConfigured && (
-						<div className="flex items-start gap-1.5 p-2 bg-vscode-editorWarning-background text-vscode-editorWarning-foreground rounded text-sm">
-							<TriangleAlert className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
-							<span>{t("settings:experimental.IMAGE_GENERATION.warningMissingKey")}</span>
+						<div className="p-2 bg-vscode-editorWarning-background text-vscode-editorWarning-foreground rounded text-sm">
+							{t("settings:experimental.IMAGE_GENERATION.warningMissingKey")}
 						</div>
 					)}
 
 					{enabled && isConfigured && (
-						<div className="flex items-start gap-1.5 p-2 bg-vscode-editorInfo-background text-vscode-editorInfo-foreground rounded text-sm">
-							<Check className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
-							<span>{t("settings:experimental.IMAGE_GENERATION.successConfigured")}</span>
+						<div className="p-2 bg-vscode-editorInfo-background text-vscode-editorInfo-foreground rounded text-sm">
+							{t("settings:experimental.IMAGE_GENERATION.successConfigured")}
 						</div>
 					)}
 				</div>

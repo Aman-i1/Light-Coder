@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
 import { CodeIndexOrchestrator } from "../orchestrator"
 
+import { clearAllMocks } from "../../../test-utils/reset"
+
 // Mock vscode workspace so startIndexing passes workspace check
 vi.mock("vscode", () => {
 	const path = require("path")
@@ -24,9 +26,20 @@ vi.mock("vscode", () => {
 				dispose: vi.fn(),
 			}),
 		},
-		RelativePattern: vi.fn().mockImplementation((base: string, pattern: string) => ({ base, pattern })),
+		RelativePattern: vi.fn().mockImplementation(function (base: string, pattern: string) {
+			return { base, pattern }
+		}),
 	}
 })
+
+// Mock TelemetryService
+vi.mock("@roo-code/telemetry", () => ({
+	TelemetryService: {
+		instance: {
+			captureEvent: vi.fn(),
+		},
+	},
+}))
 
 // Mock i18n translator used in orchestrator messages
 vi.mock("../../i18n", () => ({
@@ -49,7 +62,7 @@ describe("CodeIndexOrchestrator - error path cleanup gating", () => {
 	let fileWatcher: any
 
 	beforeEach(() => {
-		vi.clearAllMocks()
+		clearAllMocks()
 
 		configManager = {
 			isFeatureConfigured: true,
@@ -149,6 +162,67 @@ describe("CodeIndexOrchestrator - error path cleanup gating", () => {
 		const lastCall = stateManager.setSystemState.mock.calls[stateManager.setSystemState.mock.calls.length - 1]
 		expect(lastCall[0]).toBe("Error")
 	})
+
+	it("collects batch errors from full scan and transitions to Error when all blocks fail", async () => {
+		const batchError = new Error("batch failure")
+		vectorStore.initialize.mockResolvedValue(false) // existing collection
+		vectorStore.hasIndexedData.mockResolvedValue(false) // force full scan path
+		vectorStore.markIndexingIncomplete.mockResolvedValue(undefined)
+		vectorStore.markIndexingComplete.mockResolvedValue(undefined)
+
+		// Report a batch error - no blocks indexed, so orchestrator treats it as complete failure
+		scanner.scanDirectory.mockImplementation(async (_dir: string, onBatchError: (e: Error) => void) => {
+			onBatchError(batchError)
+			return { stats: { processed: 0, skipped: 0 }, totalBlockCount: 0 }
+		})
+
+		const orchestrator = new CodeIndexOrchestrator(
+			configManager,
+			stateManager,
+			workspacePath,
+			cacheManager,
+			vectorStore,
+			scanner,
+			fileWatcher,
+		)
+
+		await orchestrator.startIndexing()
+
+		// With a batch error and zero indexed blocks the orchestrator sets Error state
+		const calls = stateManager.setSystemState.mock.calls.map((c: any[]) => c[0])
+		expect(calls[calls.length - 1]).toBe("Error")
+	})
+
+	it("collects batch errors from incremental scan and still completes indexing", async () => {
+		const batchError = new Error("incremental batch failure")
+		vectorStore.initialize.mockResolvedValue(false) // existing collection
+		vectorStore.hasIndexedData.mockResolvedValue(true) // force incremental scan path
+		vectorStore.markIndexingIncomplete.mockResolvedValue(undefined)
+		vectorStore.markIndexingComplete.mockResolvedValue(undefined)
+
+		// Incremental scan reports a batch error but returns a result - orchestrator completes normally
+		scanner.scanDirectory.mockImplementation(async (_dir: string, onBatchError: (e: Error) => void) => {
+			onBatchError(batchError)
+			return { stats: { processed: 0, skipped: 0 }, totalBlockCount: 0 }
+		})
+
+		const orchestrator = new CodeIndexOrchestrator(
+			configManager,
+			stateManager,
+			workspacePath,
+			cacheManager,
+			vectorStore,
+			scanner,
+			fileWatcher,
+		)
+
+		await orchestrator.startIndexing()
+
+		// Incremental scan doesn't gate on batch errors - Indexed state is still reached
+		const calls = stateManager.setSystemState.mock.calls.map((c: any[]) => c[0])
+		expect(calls[calls.length - 1]).toBe("Indexed")
+		expect(calls).not.toContain("Error")
+	})
 })
 
 describe("CodeIndexOrchestrator - stopIndexing", () => {
@@ -162,7 +236,7 @@ describe("CodeIndexOrchestrator - stopIndexing", () => {
 	let fileWatcher: any
 
 	beforeEach(() => {
-		vi.clearAllMocks()
+		clearAllMocks()
 
 		configManager = {
 			isFeatureConfigured: true,

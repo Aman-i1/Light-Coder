@@ -8,27 +8,36 @@ import {
 	type AnthropicModelId,
 	anthropicDefaultModelId,
 	anthropicModels,
-	anthropicCustomModelInfoDefaults,
-	ANTHROPIC_CUSTOM_MODEL_ID,
 	ANTHROPIC_DEFAULT_MAX_TOKENS,
-	ANTHROPIC_EFFORT_VALUES,
+	ApiProviderError,
 } from "@roo-code/types"
+import { TelemetryService } from "@roo-code/telemetry"
 
 import type { ApiHandlerOptions } from "../../shared/api"
 
 import { ApiStream } from "../transform/stream"
 import { getModelParams } from "../transform/model-params"
 import { filterNonAnthropicBlocks } from "../transform/anthropic-filter"
+import { getAnthropicProviderReasoning } from "../transform/reasoning"
 import { handleProviderError } from "./utils/error-handler"
-import { DEFAULT_HEADERS } from "./constants"
 
 import { BaseProvider } from "./base-provider"
-import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
+import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata, CompletePromptOptions } from "../index"
 import { calculateApiCostAnthropic } from "../../shared/cost"
 import {
 	convertOpenAIToolsToAnthropic,
 	convertOpenAIToolChoiceToAnthropic,
 } from "../../core/prompts/tools/native-tools/converters"
+
+// Pre-sorted list of known Anthropic model IDs (lowercased) by length (descending) for case-insensitive substring matching.
+const ANTHROPIC_MODEL_IDS_SORTED_LOWER = (Object.keys(anthropicModels) as AnthropicModelId[])
+	.map((id) => id.toLowerCase())
+	.sort((a, b) => b.length - a.length) as string[]
+
+// Original-case mapping: lowercase key → original AnthropicModelId for lookup.
+const ANTHROPIC_MODEL_ID_LOWER_TO_ORIGINAL = Object.fromEntries(
+	(Object.keys(anthropicModels) as AnthropicModelId[]).map((id) => [id.toLowerCase(), id]),
+)
 
 export class AnthropicHandler extends BaseProvider implements SingleCompletionHandler {
 	private options: ApiHandlerOptions
@@ -42,18 +51,10 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 		const apiKeyFieldName =
 			this.options.anthropicBaseUrl && this.options.anthropicUseAuthToken ? "authToken" : "apiKey"
 
-		// Extra headers only make sense against a custom base URL / gateway.
-		const customHeaders = this.options.anthropicBaseUrl ? this.options.anthropicHeaders : undefined
-
 		this.client = new Anthropic({
 			baseURL: this.options.anthropicBaseUrl || undefined,
 			[apiKeyFieldName]: this.options.apiKey,
-			// Identify Roo the same way every other provider does. Without this the
-			// SDK falls back to `${this.constructor.name}/JS ${version}`, which the
-			// bundler minifies to a meaningless single letter. Gateways that filter
-			// on User-Agent reject that. User headers are spread last so they can
-			// override anything here, User-Agent included.
-			defaultHeaders: { ...DEFAULT_HEADERS, ...(customHeaders ?? {}) },
+			timeout: this.timeoutMs,
 		})
 	}
 
@@ -64,15 +65,19 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 	): ApiStream {
 		let stream: AnthropicStream<Anthropic.Messages.RawMessageStreamEvent>
 		const cacheControl: CacheControlEphemeral = { type: "ephemeral" }
-		let {
+		const {
 			id: modelId,
-			info,
 			betas = ["fine-grained-tool-streaming-2025-05-14"],
 			maxTokens,
 			temperature,
-			reasoningEffort,
-			reasoning: thinking,
+			info,
+			reasoningBudget,
 		} = this.getModel()
+		const thinking = getAnthropicProviderReasoning({
+			model: info,
+			reasoningBudget,
+			settings: this.options,
+		})
 
 		// Filter out non-Anthropic blocks (reasoning, thoughtSignature, etc.) before sending to the API
 		const sanitizedMessages = filterNonAnthropicBlocks(messages)
@@ -88,97 +93,150 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 			betas.push("context-1m-2025-08-07")
 		}
 
-		// Adaptive-thinking models reject `temperature`/`top_p`/`top_k` outright, so
-		// `supportsTemperature: false` has to mean "omit the field", not "send the
-		// default". Every other model keeps its existing behaviour.
-		const samplingParams = info.supportsTemperature === false ? {} : { temperature }
-
-		// Reasoning depth for adaptive thinking rides on `output_config.effort`.
-		// `reasoningEffort` may hold a value carried over from another provider's
-		// settings ("none"/"minimal"), which Anthropic rejects - validate it the
-		// same way `getGeminiReasoning` validates against the capability list.
-		const outputConfig =
-			info.supportsAdaptiveThinking &&
-			reasoningEffort &&
-			(ANTHROPIC_EFFORT_VALUES as readonly string[]).includes(reasoningEffort)
-				? { output_config: { effort: reasoningEffort } }
-				: {}
-
 		const nativeToolParams = {
 			tools: convertOpenAIToolsToAnthropic(metadata?.tools ?? []),
 			tool_choice: convertOpenAIToolChoiceToAnthropic(metadata?.tool_choice, metadata?.parallelToolCalls),
 		}
 
-		// Prompt caching is driven by the resolved model info rather than a hardcoded
-		// ID list, so newly added and manually entered model IDs get it too.
-		if (info.supportsPromptCache) {
-			/**
-			 * The latest message will be the new user message, one before
-			 * will be the assistant message from a previous request, and
-			 * the user message before that will be a previously cached user
-			 * message. So we need to mark the latest user message as
-			 * ephemeral to cache it for the next request, and mark the
-			 * second to last user message as ephemeral to let the server
-			 * know the last message to retrieve from the cache for the
-			 * current request.
-			 */
-			const userMsgIndices = sanitizedMessages.reduce(
-				(acc, msg, index) => (msg.role === "user" ? [...acc, index] : acc),
-				[] as number[],
-			)
+		switch (modelId) {
+			case "claude-sonnet-5":
+			case "claude-sonnet-4-6":
+			case "claude-sonnet-4-5":
+			case "claude-sonnet-4-20250514":
+			case "claude-opus-4-6":
+			case "claude-opus-4-7":
+			case "claude-opus-4-8":
+			case "claude-opus-5":
+			case "claude-fable-5":
+			case "claude-opus-4-5-20251101":
+			case "claude-opus-4-1-20250805":
+			case "claude-opus-4-20250514":
+			case "claude-3-7-sonnet-20250219":
+			case "claude-3-5-sonnet-20241022":
+			case "claude-3-5-haiku-20241022":
+			case "claude-3-opus-20240229":
+			case "claude-haiku-4-5-20251001":
+			case "claude-3-haiku-20240307": {
+				/**
+				 * The latest message will be the new user message, one before
+				 * will be the assistant message from a previous request, and
+				 * the user message before that will be a previously cached user
+				 * message. So we need to mark the latest user message as
+				 * ephemeral to cache it for the next request, and mark the
+				 * second to last user message as ephemeral to let the server
+				 * know the last message to retrieve from the cache for the
+				 * current request.
+				 */
+				const userMsgIndices = sanitizedMessages.reduce(
+					(acc, msg, index) => (msg.role === "user" ? [...acc, index] : acc),
+					[] as number[],
+				)
 
-			const lastUserMsgIndex = userMsgIndices[userMsgIndices.length - 1] ?? -1
-			const secondLastMsgUserIndex = userMsgIndices[userMsgIndices.length - 2] ?? -1
+				const lastUserMsgIndex = userMsgIndices[userMsgIndices.length - 1] ?? -1
+				const secondLastMsgUserIndex = userMsgIndices[userMsgIndices.length - 2] ?? -1
 
-			// prompt caching: https://x.com/alexalbert__/status/1823751995901272068
-			// https://github.com/anthropics/anthropic-sdk-typescript?tab=readme-ov-file#default-headers
-			// https://github.com/anthropics/anthropic-sdk-typescript/commit/c920b77fc67bd839bfeb6716ceab9d7c9bbe7393
-			betas.push("prompt-caching-2024-07-31")
-
-			stream = await this.client.messages.create(
-				{
-					model: modelId,
-					max_tokens: maxTokens ?? ANTHROPIC_DEFAULT_MAX_TOKENS,
-					...samplingParams,
-					thinking,
-					...outputConfig,
-					// Setting cache breakpoint for system prompt so new tasks can reuse it.
-					system: [{ text: systemPrompt, type: "text", cache_control: cacheControl }],
-					messages: sanitizedMessages.map((message, index) => {
-						if (index === lastUserMsgIndex || index === secondLastMsgUserIndex) {
-							return {
-								...message,
-								content:
-									typeof message.content === "string"
-										? [{ type: "text", text: message.content, cache_control: cacheControl }]
-										: message.content.map((content, contentIndex) =>
-												contentIndex === message.content.length - 1
-													? { ...content, cache_control: cacheControl }
-													: content,
-											),
+				try {
+					const requestParams = {
+						model: modelId,
+						max_tokens: maxTokens ?? ANTHROPIC_DEFAULT_MAX_TOKENS,
+						temperature,
+						thinking,
+						// Setting cache breakpoint for system prompt so new tasks can reuse it.
+						system: [{ text: systemPrompt, type: "text", cache_control: cacheControl }],
+						messages: sanitizedMessages.map((message, index) => {
+							if (index === lastUserMsgIndex || index === secondLastMsgUserIndex) {
+								return {
+									...message,
+									content:
+										typeof message.content === "string"
+											? [{ type: "text", text: message.content, cache_control: cacheControl }]
+											: message.content.map((content, contentIndex) =>
+													contentIndex === message.content.length - 1
+														? { ...content, cache_control: cacheControl }
+														: content,
+												),
+								}
 							}
-						}
-						return message
-					}),
-					stream: true,
-					...nativeToolParams,
-					// `thinking: { type: "adaptive" }` and `output_config` are not in the
-					// pinned SDK's types yet; the client serializes the body verbatim.
-				} as Anthropic.Messages.MessageCreateParamsStreaming,
-				{ headers: { "anthropic-beta": betas.join(",") } },
-			)
-		} else {
-			stream = (await this.client.messages.create({
-				model: modelId,
-				max_tokens: maxTokens ?? ANTHROPIC_DEFAULT_MAX_TOKENS,
-				...samplingParams,
-				thinking,
-				...outputConfig,
-				system: [{ text: systemPrompt, type: "text" }],
-				messages: sanitizedMessages,
-				stream: true,
-				...nativeToolParams,
-			} as Anthropic.Messages.MessageCreateParamsStreaming)) as any
+							return message
+						}),
+						stream: true,
+						...nativeToolParams,
+					}
+					stream = await this.client.messages.create(
+						requestParams as Anthropic.Messages.MessageCreateParamsStreaming,
+						(() => {
+							// prompt caching: https://x.com/alexalbert__/status/1823751995901272068
+							// https://github.com/anthropics/anthropic-sdk-typescript?tab=readme-ov-file#default-headers
+							// https://github.com/anthropics/anthropic-sdk-typescript/commit/c920b77fc67bd839bfeb6716ceab9d7c9bbe7393
+
+							// Then check for models that support prompt caching
+							switch (modelId) {
+								case "claude-sonnet-5":
+								case "claude-sonnet-4-6":
+								case "claude-sonnet-4-5":
+								case "claude-sonnet-4-20250514":
+								case "claude-opus-4-6":
+								case "claude-opus-4-7":
+								case "claude-opus-4-8":
+								case "claude-opus-5":
+								case "claude-fable-5":
+								case "claude-opus-4-5-20251101":
+								case "claude-opus-4-1-20250805":
+								case "claude-opus-4-20250514":
+								case "claude-3-7-sonnet-20250219":
+								case "claude-3-5-sonnet-20241022":
+								case "claude-3-5-haiku-20241022":
+								case "claude-3-opus-20240229":
+								case "claude-haiku-4-5-20251001":
+								case "claude-3-haiku-20240307":
+									betas.push("prompt-caching-2024-07-31")
+									return { headers: { "anthropic-beta": betas.join(",") } }
+								default:
+									return undefined
+							}
+						})(),
+					)
+				} catch (error) {
+					TelemetryService.instance.captureException(
+						new ApiProviderError(
+							error instanceof Error ? error.message : String(error),
+							this.providerName,
+							modelId,
+							"createMessage",
+						),
+					)
+					throw error
+				}
+				break
+			}
+			default: {
+				try {
+					const requestParams = {
+						model: modelId,
+						max_tokens: maxTokens ?? ANTHROPIC_DEFAULT_MAX_TOKENS,
+						temperature,
+						thinking,
+						system: [{ text: systemPrompt, type: "text" }],
+						messages: sanitizedMessages,
+						stream: true,
+						...nativeToolParams,
+					}
+					stream = (await this.client.messages.create(
+						requestParams as Anthropic.Messages.MessageCreateParamsStreaming,
+					)) as any
+				} catch (error) {
+					TelemetryService.instance.captureException(
+						new ApiProviderError(
+							error instanceof Error ? error.message : String(error),
+							this.providerName,
+							modelId,
+							"createMessage",
+						),
+					)
+					throw error
+				}
+				break
+			}
 		}
 
 		let inputTokens = 0
@@ -307,37 +365,29 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 		}
 	}
 
-	getModel() {
-		const modelId = this.options.apiModelId
+	// Guesses capabilities for an unrecognized model ID via known-family substring match.
+	private guessModelInfoFromId(modelId: string): ModelInfo {
+		const lowerModelId = modelId.toLowerCase()
+		const matchedLower = ANTHROPIC_MODEL_IDS_SORTED_LOWER.find((knownId) => lowerModelId.includes(knownId))
 
-		// The `custom-model` sentinel means the user typed a model id by hand,
-		// typically to reach a model served by a custom base URL / proxy that
-		// isn't in the static catalog. Resolve it before the catalog lookup,
-		// which would otherwise silently substitute the default model.
-		if (modelId === ANTHROPIC_CUSTOM_MODEL_ID && this.options.anthropicCustomModelId?.trim()) {
-			const customId = this.options.anthropicCustomModelId.trim()
-			const customInfo: ModelInfo = {
-				...anthropicCustomModelInfoDefaults,
-				supportsReasoningEffort: [...anthropicCustomModelInfoDefaults.supportsReasoningEffort],
-				...(this.options.anthropicCustomModelInfo ?? {}),
-			}
-
-			return {
-				id: customId,
-				info: customInfo,
-				betas: undefined,
-				...getModelParams({
-					format: "anthropic",
-					modelId: customId,
-					model: customInfo,
-					settings: this.options,
-					defaultTemperature: 0,
-				}),
-			}
+		if (!matchedLower) {
+			return anthropicModels[anthropicDefaultModelId]
 		}
 
-		let id = modelId && modelId in anthropicModels ? (modelId as AnthropicModelId) : anthropicDefaultModelId
-		let info: ModelInfo = anthropicModels[id]
+		const originalId = ANTHROPIC_MODEL_ID_LOWER_TO_ORIGINAL[matchedLower] as AnthropicModelId
+		return anthropicModels[originalId]
+	}
+
+	getModel() {
+		const modelId = this.options.apiModelId
+		const isKnownModel = modelId !== undefined && modelId in anthropicModels
+
+		// Always honor a user-configured apiModelId, even if it's not a known model.
+		const id = isKnownModel ? (modelId as AnthropicModelId) : (modelId ?? anthropicDefaultModelId)
+
+		let info: ModelInfo = isKnownModel
+			? anthropicModels[modelId as AnthropicModelId]
+			: this.guessModelInfoFromId(id)
 
 		// If 1M context beta is enabled for supported models, update the model info
 		if (
@@ -381,20 +431,30 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 		}
 	}
 
-	async completePrompt(prompt: string) {
-		let { id: model, info, temperature } = this.getModel()
+	async completePrompt(prompt: string, options?: CompletePromptOptions) {
+		const { id: model, temperature } = this.getModel()
 
-		// See `createMessage`: adaptive-thinking models reject `temperature`.
-		const samplingParams = info.supportsTemperature === false ? {} : { temperature }
-
-		const message = await this.client.messages.create({
-			model,
-			max_tokens: ANTHROPIC_DEFAULT_MAX_TOKENS,
-			thinking: undefined,
-			...samplingParams,
-			messages: [{ role: "user", content: prompt }],
-			stream: false,
-		})
+		let message
+		try {
+			message = await this.client.messages.create({
+				model,
+				max_tokens: ANTHROPIC_DEFAULT_MAX_TOKENS,
+				thinking: undefined,
+				temperature,
+				messages: [{ role: "user", content: prompt }],
+				stream: false,
+			})
+		} catch (error) {
+			TelemetryService.instance.captureException(
+				new ApiProviderError(
+					error instanceof Error ? error.message : String(error),
+					this.providerName,
+					model,
+					"completePrompt",
+				),
+			)
+			throw error
+		}
 
 		const content = message.content.find(({ type }) => type === "text")
 		return content?.type === "text" ? content.text : ""

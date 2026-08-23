@@ -3,6 +3,15 @@
 import { DirectoryScanner } from "../scanner"
 import { stat } from "fs/promises"
 
+// Mock TelemetryService
+vi.mock("../../../../../packages/telemetry/src/TelemetryService", () => ({
+	TelemetryService: {
+		instance: {
+			captureEvent: vi.fn(),
+		},
+	},
+}))
+
 vi.mock("fs/promises", () => ({
 	default: {
 		readFile: vi.fn(),
@@ -35,7 +44,9 @@ vi.mock("vscode", () => ({
 		},
 	},
 	Uri: {
-		file: vi.fn().mockImplementation((path) => path),
+		file: vi.fn().mockImplementation((path) => {
+			return path
+		}),
 	},
 	window: {
 		activeTextEditor: {
@@ -207,6 +218,36 @@ describe("DirectoryScanner", () => {
 			await scanner.scanDirectory("/test")
 			expect(mockEmbedder.createEmbeddings).toHaveBeenCalled()
 			expect(mockVectorStore.upsertPoints).toHaveBeenCalled()
+		})
+
+		it("should clean up a threshold-triggered batch", async () => {
+			const thresholdScanner = new DirectoryScanner(
+				mockEmbedder,
+				mockVectorStore,
+				mockCodeParser,
+				mockCacheManager,
+				mockIgnoreInstance,
+				1,
+			)
+			const { listFiles } = await import("../../../glob/list-files")
+			vi.mocked(listFiles).mockResolvedValue([["test/file1.js"], false])
+			mockCodeParser.parseFile.mockResolvedValue([
+				{
+					file_path: "test/file1.js",
+					content: "test content",
+					start_line: 1,
+					end_line: 5,
+					identifier: "test",
+					type: "function",
+					fileHash: "hash",
+					segmentHash: "threshold-segment",
+				},
+			])
+
+			await thresholdScanner.scanDirectory("/test")
+
+			expect(mockEmbedder.createEmbeddings).toHaveBeenCalledTimes(1)
+			expect(mockVectorStore.upsertPoints).toHaveBeenCalledTimes(1)
 		})
 
 		it("should delete points for removed files", async () => {

@@ -38,11 +38,13 @@ vi.mock("vscode", () => ({
 	},
 	Range: vi.fn(),
 	Position: vi.fn(),
-	WorkspaceEdit: vi.fn(() => ({
-		replace: vi.fn(),
-		insert: vi.fn(),
-		delete: vi.fn(),
-	})),
+	WorkspaceEdit: vi.fn(function () {
+		return {
+			replace: vi.fn(),
+			insert: vi.fn(),
+			delete: vi.fn(),
+		}
+	}),
 	ViewColumn: {
 		One: 1,
 		Two: 2,
@@ -51,6 +53,35 @@ vi.mock("vscode", () => ({
 }))
 
 // Mock other dependencies
+vi.mock("../../services/mcp/McpServerManager", () => ({
+	McpServerManager: {
+		getInstance: vi.fn().mockResolvedValue(null),
+	},
+}))
+
+vi.mock("../../integrations/terminal/TerminalRegistry", () => ({
+	TerminalRegistry: {
+		releaseTerminalsForTask: vi.fn(),
+	},
+}))
+
+vi.mock("@roo-code/telemetry", () => ({
+	TelemetryService: {
+		instance: {
+			captureTaskCreated: vi.fn(),
+			captureTaskRestarted: vi.fn(),
+			captureConversationMessage: vi.fn(),
+			captureLlmCompletion: vi.fn(),
+			captureConsecutiveMistakeError: vi.fn(),
+		},
+	},
+}))
+
+vi.mock("@roo-code/cloud", () => ({
+	CloudService: {
+		isEnabled: () => false,
+	},
+}))
 
 // Mock delay to prevent actual delays
 vi.mock("delay", () => ({
@@ -124,6 +155,7 @@ vi.mock("../../../utils/fs", () => ({
 
 // Import Task AFTER all vi.mock() calls - Vitest hoists mocks so this works
 import { Task } from "../Task"
+import { providerIdentifiers } from "@roo-code/types/provider-identifiers"
 
 describe("Task grounding sources handling", () => {
 	let mockProvider: Partial<ClineProvider>
@@ -148,7 +180,7 @@ describe("Task grounding sources handling", () => {
 		}
 
 		mockApiConfiguration = {
-			apiProvider: "gemini",
+			apiProvider: providerIdentifiers.gemini,
 			geminiApiKey: "test-key",
 		} as ProviderSettings
 	})

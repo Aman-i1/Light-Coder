@@ -1,6 +1,11 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { type RouterModels, type ExtensionMessage } from "@roo-code/types"
+import {
+	allRouterModelsProvider,
+	RouterModelsMessageType,
+	type RouterModels,
+	type ExtensionMessage,
+} from "@roo-code/types"
 
 import { vscode } from "@src/utils/vscode"
 
@@ -9,7 +14,7 @@ type UseRouterModelsOptions = {
 	enabled?: boolean // gate fetching entirely
 }
 
-const getRouterModels = async (provider?: string) =>
+export const fetchRouterModels = async (provider?: string) =>
 	new Promise<RouterModels>((resolve, reject) => {
 		const cleanup = () => {
 			if (typeof window !== "undefined") {
@@ -25,7 +30,7 @@ const getRouterModels = async (provider?: string) =>
 		const handler = (event: MessageEvent) => {
 			const message: ExtensionMessage = event.data
 
-			if (message.type === "routerModels") {
+			if (message.type === RouterModelsMessageType.routerModels) {
 				const msgProvider = message?.values?.provider as string | undefined
 
 				// Verify response matches request
@@ -47,17 +52,17 @@ const getRouterModels = async (provider?: string) =>
 
 		window.addEventListener("message", handler)
 		if (provider) {
-			vscode.postMessage({ type: "requestRouterModels", values: { provider } })
+			vscode.postMessage({ type: RouterModelsMessageType.requestRouterModels, values: { provider } })
 		} else {
-			vscode.postMessage({ type: "requestRouterModels" })
+			vscode.postMessage({ type: RouterModelsMessageType.requestRouterModels })
 		}
 	})
 
 export const useRouterModels = (opts: UseRouterModelsOptions = {}) => {
 	const provider = opts.provider || undefined
 	return useQuery({
-		queryKey: ["routerModels", provider || "all"],
-		queryFn: () => getRouterModels(provider),
+		queryKey: [RouterModelsMessageType.routerModels, provider || allRouterModelsProvider],
+		queryFn: () => fetchRouterModels(provider),
 		enabled: opts.enabled !== false,
 	})
 }

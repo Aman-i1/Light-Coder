@@ -4,6 +4,8 @@ import { createHash } from "crypto"
 import debounce from "lodash.debounce"
 import { CacheManager } from "../cache-manager"
 
+import { clearAllMocks } from "../../../test-utils/reset"
+
 // Mock safeWriteJson utility
 vitest.mock("../../../utils/safeWriteJson", () => ({
 	safeWriteJson: vitest.fn().mockResolvedValue(undefined),
@@ -27,7 +29,20 @@ vitest.mock("vscode", () => ({
 }))
 
 // Mock debounce to execute immediately
-vitest.mock("lodash.debounce", () => ({ default: vitest.fn((fn) => fn) }))
+vitest.mock("lodash.debounce", () => ({
+	default: vitest.fn(function (fn) {
+		return fn
+	}),
+}))
+
+// Mock TelemetryService
+vitest.mock("@roo-code/telemetry", () => ({
+	TelemetryService: {
+		instance: {
+			captureEvent: vitest.fn(),
+		},
+	},
+}))
 
 describe("CacheManager", () => {
 	let mockContext: vscode.ExtensionContext
@@ -37,7 +52,7 @@ describe("CacheManager", () => {
 
 	beforeEach(() => {
 		// Reset all mocks
-		vitest.clearAllMocks()
+		clearAllMocks()
 
 		// Mock context
 		mockWorkspacePath = "/mock/workspace"
@@ -141,7 +156,7 @@ describe("CacheManager", () => {
 		})
 
 		it("should handle save errors gracefully", async () => {
-			const consoleErrorSpy = vitest.spyOn(console, "error").mockImplementation(() => {})
+			const consoleErrorSpy = vitest.spyOn(console, "error").mockImplementation(function () {})
 			;(safeWriteJson as Mock).mockRejectedValue(new Error("Save failed"))
 
 			cacheManager.updateHash("test.ts", "hash")
@@ -170,7 +185,7 @@ describe("CacheManager", () => {
 		})
 
 		it("should handle clear errors gracefully", async () => {
-			const consoleErrorSpy = vitest.spyOn(console, "error").mockImplementation(() => {})
+			const consoleErrorSpy = vitest.spyOn(console, "error").mockImplementation(function () {})
 			;(safeWriteJson as Mock).mockRejectedValue(new Error("Save failed"))
 
 			await cacheManager.clearCacheFile()

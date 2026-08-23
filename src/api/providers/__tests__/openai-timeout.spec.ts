@@ -10,6 +10,8 @@ vitest.mock("../utils/timeout-config", () => ({
 
 import { getApiRequestTimeout } from "../utils/timeout-config"
 
+import { clearAllMocks } from "../../../test-utils/reset"
+
 // Mock OpenAI and AzureOpenAI
 const mockOpenAIConstructor = vitest.fn()
 const mockAzureOpenAIConstructor = vitest.fn()
@@ -17,7 +19,7 @@ const mockAzureOpenAIConstructor = vitest.fn()
 vitest.mock("openai", () => {
 	return {
 		__esModule: true,
-		default: vitest.fn().mockImplementation((config) => {
+		default: vitest.fn().mockImplementation(function (config) {
 			mockOpenAIConstructor(config)
 			return {
 				chat: {
@@ -27,7 +29,7 @@ vitest.mock("openai", () => {
 				},
 			}
 		}),
-		AzureOpenAI: vitest.fn().mockImplementation((config) => {
+		AzureOpenAI: vitest.fn().mockImplementation(function (config) {
 			mockAzureOpenAIConstructor(config)
 			return {
 				chat: {
@@ -42,7 +44,7 @@ vitest.mock("openai", () => {
 
 describe("OpenAiHandler timeout configuration", () => {
 	beforeEach(() => {
-		vitest.clearAllMocks()
+		clearAllMocks()
 	})
 
 	it("should use default timeout for standard OpenAI", () => {

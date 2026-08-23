@@ -11,6 +11,7 @@ import type {
 	ClineApiReqInfo,
 	ClineAskUseMcpServer,
 	ClineSayTool,
+	CompletionCheckpoint,
 } from "@roo-code/types"
 
 import { Mode } from "@roo/modes"
@@ -23,7 +24,7 @@ import { findMatchingResourceOrTemplate } from "@src/utils/mcp"
 import { vscode } from "@src/utils/vscode"
 import { formatPathTooltip } from "@src/utils/formatPathTooltip"
 
-import { TOOL_HEADER_CLASS, ToolUseBlock, ToolUseBlockHeader } from "../common/ToolUseBlock"
+import { ToolUseBlock, ToolUseBlockHeader } from "../common/ToolUseBlock"
 import UpdateTodoListToolBlock from "./UpdateTodoListToolBlock"
 import { TodoChangeDisplay } from "./TodoChangeDisplay"
 import CodeAccordion from "../common/CodeAccordion"
@@ -51,7 +52,7 @@ import CodebaseSearchResultsDisplay from "./CodebaseSearchResultsDisplay"
 import { appendImages } from "@src/utils/imageUtils"
 import { McpExecution } from "./McpExecution"
 import { ChatTextArea } from "./ChatTextArea"
-import { MAX_IMAGES_PER_MESSAGE } from "./ChatView"
+import { MAX_IMAGES_PER_MESSAGE } from "./constants"
 import { useSelectedModel } from "../ui/hooks/useSelectedModel"
 import {
 	Eye,
@@ -65,16 +66,18 @@ import {
 	FileCode2,
 	PocketKnife,
 	FolderTree,
-	TerminalSquare,
+	SquareTerminal,
 	MessageCircle,
 	Repeat2,
 	Split,
 	ArrowRight,
 	Check,
+	OctagonX,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { PathTooltip } from "../ui/PathTooltip"
 import { OpenMarkdownPreviewButton } from "./OpenMarkdownPreviewButton"
+import { SeeNewChangesButtons } from "./SeeNewChangesButtons"
 
 // Helper function to get previous todos before a specific message
 function getPreviousTodos(messages: ClineMessage[], currentMessageTs: number): any[] {
@@ -124,6 +127,7 @@ interface ChatRowProps {
 	isFollowUpAutoApprovalPaused?: boolean
 	editable?: boolean
 	hasCheckpoint?: boolean
+	completionCheckpoint?: CompletionCheckpoint
 	onJumpToPreviousCheckpoint?: () => void
 }
 
@@ -178,12 +182,21 @@ export const ChatRowContent = ({
 	onBatchFileResponse,
 	isFollowUpAnswered,
 	isFollowUpAutoApprovalPaused,
+	completionCheckpoint,
 	onJumpToPreviousCheckpoint,
 }: ChatRowContentProps) => {
 	const { t, i18n } = useTranslation()
 
-	const { mcpServers, alwaysAllowMcp, currentCheckpoint, mode, apiConfiguration, clineMessages, currentTaskItem } =
-		useExtensionState()
+	const {
+		mcpServers,
+		alwaysAllowMcp,
+		currentCheckpoint,
+		mode,
+		apiConfiguration,
+		clineMessages,
+		currentTaskItem,
+		enableCheckpoints,
+	} = useExtensionState()
 	const { info: model } = useSelectedModel(apiConfiguration)
 	const [isEditing, setIsEditing] = useState(false)
 	const [editedContent, setEditedContent] = useState("")
@@ -278,11 +291,23 @@ export const ChatRowContent = ({
 			case "mistake_limit_reached":
 				return [null, null] // These will be handled by ErrorRow component
 			case "command":
+				if (message.autoApprovalDecision === "deny") {
+					return [
+						<OctagonX
+							key="denied-icon"
+							className="size-4 text-vscode-errorForeground"
+							aria-label="Denied command icon"
+						/>,
+						<span key="denied-title" className="font-bold text-vscode-errorForeground">
+							{t("chat:commandExecution.denied")}
+						</span>,
+					]
+				}
 				return [
 					isCommandExecuting ? (
 						<ProgressIndicator />
 					) : (
-						<TerminalSquare className="size-4" aria-label="Terminal icon" />
+						<SquareTerminal className="size-4" aria-label="Terminal icon" />
 					),
 					<span style={{ color: normalColor, fontWeight: "bold" }}>
 						{t("chat:commandExecution.running")}
@@ -388,14 +413,12 @@ export const ChatRowContent = ({
 		isLast,
 	])
 
-	// Claude Code-style tool header: a compact one-line row in a `⏺` gutter. The
-	// glyph comes from TOOL_HEADER_CLASS so all 25 header rows share one metric.
 	const headerStyle: React.CSSProperties = {
 		display: "flex",
 		alignItems: "center",
-		gap: "8px",
+		gap: "10px",
 		cursor: "default",
-		marginBottom: "6px",
+		marginBottom: "10px",
 		wordBreak: "break-word",
 	}
 
@@ -447,7 +470,7 @@ export const ChatRowContent = ({
 				if (message.type === "ask" && tool.batchDiffs && Array.isArray(tool.batchDiffs)) {
 					return (
 						<>
-							<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+							<div style={headerStyle}>
 								<FileDiff className="w-4 shrink-0" aria-label="Batch diff icon" />
 								<span style={{ fontWeight: "bold" }}>
 									{t("chat:fileOperations.wantsToApplyBatchChanges")}
@@ -461,7 +484,7 @@ export const ChatRowContent = ({
 				// Regular single file diff
 				return (
 					<>
-						<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+						<div style={headerStyle}>
 							{tool.isProtected ? (
 								<span
 									className="codicon codicon-lock"
@@ -496,7 +519,7 @@ export const ChatRowContent = ({
 			case "insertContent":
 				return (
 					<>
-						<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+						<div style={headerStyle}>
 							{tool.isProtected ? (
 								<span
 									className="codicon codicon-lock"
@@ -533,7 +556,7 @@ export const ChatRowContent = ({
 				)
 			case "codebaseSearch": {
 				return (
-					<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+					<div style={headerStyle}>
 						{toolIcon("search")}
 						<span style={{ fontWeight: "bold" }}>
 							{tool.path ? (
@@ -567,7 +590,7 @@ export const ChatRowContent = ({
 				if (isBatchRequest) {
 					return (
 						<>
-							<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+							<div style={headerStyle}>
 								<Eye className="w-4 shrink-0" aria-label="View files icon" />
 								<span style={{ fontWeight: "bold" }}>
 									{t("chat:fileOperations.wantsToReadMultiple")}
@@ -587,7 +610,7 @@ export const ChatRowContent = ({
 				// Regular single file read request
 				return (
 					<>
-						<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+						<div style={headerStyle}>
 							<FileCode2 className="w-4 shrink-0" aria-label="Read file icon" />
 							<span style={{ fontWeight: "bold" }}>
 								{message.type === "ask"
@@ -628,27 +651,11 @@ export const ChatRowContent = ({
 						</div>
 					</>
 				)
-			case "manageConfig": {
-				const configInfo = tool
-				return (
-					<>
-						<div className={TOOL_HEADER_CLASS} style={headerStyle}>
-							{toolIcon("gear")}
-							<span style={{ fontWeight: "bold" }}>
-								{message.type === "ask"
-									? t("chat:manageConfig.wantsTo", { action: configInfo.action ?? "" })
-									: t("chat:manageConfig.did", { action: configInfo.action ?? "" })}
-							</span>
-						</div>
-						{configInfo.content && <ToolUseBlock>{configInfo.content}</ToolUseBlock>}
-					</>
-				)
-			}
 			case "skill": {
 				const skillInfo = tool
 				return (
 					<>
-						<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+						<div style={headerStyle}>
 							{toolIcon("book")}
 							<span style={{ fontWeight: "bold" }}>
 								{message.type === "ask" ? t("chat:skill.wantsToLoad") : t("chat:skill.didLoad")}
@@ -716,7 +723,7 @@ export const ChatRowContent = ({
 			case "listFilesTopLevel":
 				return (
 					<>
-						<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+						<div style={headerStyle}>
 							<ListTree className="w-4 shrink-0" aria-label="List files icon" />
 							<span style={{ fontWeight: "bold" }}>
 								{message.type === "ask"
@@ -742,7 +749,7 @@ export const ChatRowContent = ({
 			case "listFilesRecursive":
 				return (
 					<>
-						<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+						<div style={headerStyle}>
 							<FolderTree className="w-4 shrink-0" aria-label="Folder tree icon" />
 							<span style={{ fontWeight: "bold" }}>
 								{message.type === "ask"
@@ -768,7 +775,7 @@ export const ChatRowContent = ({
 			case "searchFiles":
 				return (
 					<>
-						<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+						<div style={headerStyle}>
 							{toolIcon("search")}
 							<span style={{ fontWeight: "bold" }}>
 								{message.type === "ask" ? (
@@ -808,7 +815,7 @@ export const ChatRowContent = ({
 			case "switchMode":
 				return (
 					<>
-						<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+						<div style={headerStyle}>
 							<PocketKnife className="w-4 shrink-0" aria-label="Switch mode icon" />
 							<span style={{ fontWeight: "bold" }}>
 								{message.type === "ask" ? (
@@ -875,7 +882,7 @@ export const ChatRowContent = ({
 
 				return (
 					<>
-						<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+						<div style={headerStyle}>
 							<Split className="size-4" />
 							<span style={{ fontWeight: "bold" }}>
 								<Trans
@@ -905,7 +912,7 @@ export const ChatRowContent = ({
 			case "finishTask":
 				return (
 					<>
-						<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+						<div style={headerStyle}>
 							{toolIcon("check-all")}
 							<span style={{ fontWeight: "bold" }}>{t("chat:subtasks.wantsToFinish")}</span>
 						</div>
@@ -918,7 +925,7 @@ export const ChatRowContent = ({
 				const slashCommandInfo = tool
 				return (
 					<>
-						<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+						<div style={headerStyle}>
 							{toolIcon("play")}
 							<span style={{ fontWeight: "bold" }}>
 								{message.type === "ask"
@@ -988,7 +995,7 @@ export const ChatRowContent = ({
 			case "generateImage":
 				return (
 					<>
-						<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+						<div style={headerStyle}>
 							{tool.isProtected ? (
 								<span
 									className="codicon codicon-lock"
@@ -1043,7 +1050,7 @@ export const ChatRowContent = ({
 					const completedChildTaskId = currentTaskItem?.completedByChildId
 					return (
 						<div className="border-l border-muted-foreground/80 ml-2 pl-4 pt-2 pb-1 -mt-5">
-							<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+							<div style={headerStyle}>
 								<span style={{ fontWeight: "bold" }}>{t("chat:subtasks.resultContent")}</span>
 								<Check className="size-3" />
 							</div>
@@ -1135,7 +1142,8 @@ export const ChatRowContent = ({
 							} else {
 								// Non-HTTP-status-code error message - store full text as errorDetails
 								body = t("chat:apiRequest.errorMessage.unknown")
-								docsURL = "https://github.com/RooCodeInc/Roo-Code/issues/new?template=bug_report.yml"
+								docsURL =
+									"mailto:support@zoocode.dev?subject=Unknown API Error&body=[Please include full error details]"
 							}
 						}
 
@@ -1200,7 +1208,7 @@ export const ChatRowContent = ({
 				case "text":
 					return (
 						<div className="group">
-							<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+							<div style={headerStyle}>
 								<MessageCircle className="w-4 shrink-0" aria-label="Speech bubble icon" />
 								<span style={{ fontWeight: "bold" }}>{t("chat:text.rooSaid")}</span>
 								<div style={{ flexGrow: 1 }} />
@@ -1221,7 +1229,7 @@ export const ChatRowContent = ({
 				case "user_feedback":
 					return (
 						<div className="group">
-							<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+							<div style={headerStyle}>
 								<User className="w-4 shrink-0" aria-label="User icon" />
 								<span style={{ fontWeight: "bold" }}>{t("chat:feedback.youSaid")}</span>
 							</div>
@@ -1340,7 +1348,7 @@ export const ChatRowContent = ({
 				case "completion_result":
 					return (
 						<div className="group">
-							<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+							<div style={headerStyle}>
 								{icon}
 								{title}
 								<div style={{ flexGrow: 1 }} />
@@ -1348,6 +1356,9 @@ export const ChatRowContent = ({
 							</div>
 							<div className="border-l border-green-600/30 ml-2 pl-4 pb-1">
 								<Markdown markdown={message.text} />
+								{!message.partial && enableCheckpoints !== false && completionCheckpoint ? (
+									<SeeNewChangesButtons key={completionCheckpoint.ts} />
+								) : null}
 							</div>
 						</div>
 					)
@@ -1427,7 +1438,7 @@ export const ChatRowContent = ({
 							const slashCommandInfo = sayTool
 							return (
 								<>
-									<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+									<div style={headerStyle}>
 										<span
 											className="codicon codicon-terminal-cmd"
 											style={{
@@ -1525,7 +1536,7 @@ export const ChatRowContent = ({
 							}
 
 							return (
-								<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+								<div style={headerStyle}>
 									<FileCode2 className="w-4 shrink-0" aria-label="Read command output icon" />
 									<span style={{ fontWeight: "bold" }}>{t("chat:readCommandOutput.title")}</span>
 									{infoText && (
@@ -1583,7 +1594,7 @@ export const ChatRowContent = ({
 					return (
 						<>
 							{title && (
-								<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+								<div style={headerStyle}>
 									{icon}
 									{title}
 								</div>
@@ -1605,6 +1616,7 @@ export const ChatRowContent = ({
 							text={message.text}
 							icon={icon}
 							title={title}
+							isDenied={message.autoApprovalDecision === "deny"}
 						/>
 					)
 				case "use_mcp_server":
@@ -1628,7 +1640,7 @@ export const ChatRowContent = ({
 
 					return (
 						<>
-							<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+							<div style={headerStyle}>
 								{icon}
 								{title}
 							</div>
@@ -1670,7 +1682,7 @@ export const ChatRowContent = ({
 					if (message.text) {
 						return (
 							<div className="group">
-								<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+								<div style={headerStyle}>
 									{icon}
 									{title}
 									<div style={{ flexGrow: 1 }} />
@@ -1678,6 +1690,9 @@ export const ChatRowContent = ({
 								</div>
 								<div style={{ color: "var(--vscode-charts-green)", paddingTop: 10 }}>
 									<Markdown markdown={message.text} partial={message.partial} />
+									{!message.partial && enableCheckpoints !== false && completionCheckpoint ? (
+										<SeeNewChangesButtons key={completionCheckpoint.ts} />
+									) : null}
 								</div>
 							</div>
 						)
@@ -1688,7 +1703,7 @@ export const ChatRowContent = ({
 					return (
 						<>
 							{title && (
-								<div className={TOOL_HEADER_CLASS} style={headerStyle}>
+								<div style={headerStyle}>
 									{icon}
 									{title}
 								</div>

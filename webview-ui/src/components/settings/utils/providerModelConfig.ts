@@ -1,14 +1,16 @@
 import type { ProviderName, ModelInfo, ProviderSettings } from "@roo-code/types"
 import {
-	ANTHROPIC_CUSTOM_MODEL_ID,
-	anthropicCustomModelInfoDefaults,
+	providerIdentifiers,
 	anthropicDefaultModelId,
 	bedrockDefaultModelId,
 	deepSeekDefaultModelId,
 	moonshotDefaultModelId,
+	kimiCodeDefaultModelId,
 	geminiDefaultModelId,
 	mistralDefaultModelId,
+	openRouterDefaultModelId,
 	openAiNativeDefaultModelId,
+	openAiCodexDefaultModelId,
 	qwenCodeDefaultModelId,
 	vertexDefaultModelId,
 	xaiDefaultModelId,
@@ -16,8 +18,21 @@ import {
 	internationalZAiDefaultModelId,
 	mainlandZAiDefaultModelId,
 	fireworksDefaultModelId,
+	friendliDefaultModelId,
 	minimaxDefaultModelId,
 	basetenDefaultModelId,
+	mimoDefaultModelId,
+	poeDefaultModelId,
+	requestyDefaultModelId,
+	unboundDefaultModelId,
+	litellmDefaultModelId,
+	vercelAiGatewayDefaultModelId,
+	opencodeGoDefaultModelId,
+	kenariDefaultModelId,
+	nanoGptDefaultModelId,
+	zooGatewayDefaultModelId,
+	zaiApiLineConfigs,
+	getZAiModels,
 } from "@roo-code/types"
 
 import { MODELS_BY_PROVIDER } from "../constants"
@@ -28,45 +43,54 @@ export interface ProviderServiceConfig {
 }
 
 export const PROVIDER_SERVICE_CONFIG: Partial<Record<ProviderName, ProviderServiceConfig>> = {
-	anthropic: { serviceName: "Anthropic", serviceUrl: "https://console.anthropic.com" },
-	bedrock: { serviceName: "Amazon Bedrock", serviceUrl: "https://aws.amazon.com/bedrock" },
-	deepseek: { serviceName: "DeepSeek", serviceUrl: "https://platform.deepseek.com" },
-	moonshot: { serviceName: "Moonshot", serviceUrl: "https://platform.moonshot.cn" },
-	gemini: { serviceName: "Google Gemini", serviceUrl: "https://ai.google.dev" },
-	mistral: { serviceName: "Mistral", serviceUrl: "https://console.mistral.ai" },
-	"openai-native": { serviceName: "OpenAI", serviceUrl: "https://platform.openai.com" },
-	"qwen-code": { serviceName: "Qwen Code", serviceUrl: "https://dashscope.console.aliyun.com" },
-	vertex: { serviceName: "GCP Vertex AI", serviceUrl: "https://console.cloud.google.com/vertex-ai" },
-	xai: { serviceName: "xAI", serviceUrl: "https://x.ai" },
-	sambanova: { serviceName: "SambaNova", serviceUrl: "https://sambanova.ai" },
-	zai: { serviceName: "Z.ai", serviceUrl: "https://z.ai" },
-	fireworks: { serviceName: "Fireworks AI", serviceUrl: "https://fireworks.ai" },
-	minimax: { serviceName: "MiniMax", serviceUrl: "https://minimax.chat" },
-	baseten: { serviceName: "Baseten", serviceUrl: "https://baseten.co" },
-	ollama: { serviceName: "Ollama", serviceUrl: "https://ollama.ai" },
-	lmstudio: { serviceName: "LM Studio", serviceUrl: "https://lmstudio.ai/docs" },
-	"vscode-lm": {
+	[providerIdentifiers.anthropic]: { serviceName: "Anthropic", serviceUrl: "https://console.anthropic.com" },
+	[providerIdentifiers.bedrock]: { serviceName: "Amazon Bedrock", serviceUrl: "https://aws.amazon.com/bedrock" },
+	[providerIdentifiers.deepseek]: { serviceName: "DeepSeek", serviceUrl: "https://platform.deepseek.com" },
+	[providerIdentifiers.moonshot]: { serviceName: "Moonshot", serviceUrl: "https://platform.moonshot.cn" },
+	[providerIdentifiers.kimiCode]: { serviceName: "Kimi Code", serviceUrl: "https://www.kimi.com/code" },
+	[providerIdentifiers.gemini]: { serviceName: "Google Gemini", serviceUrl: "https://ai.google.dev" },
+	[providerIdentifiers.mistral]: { serviceName: "Mistral", serviceUrl: "https://console.mistral.ai" },
+	[providerIdentifiers.openaiNative]: { serviceName: "OpenAI", serviceUrl: "https://platform.openai.com" },
+	[providerIdentifiers.qwenCode]: { serviceName: "Qwen Code", serviceUrl: "https://dashscope.console.aliyun.com" },
+	[providerIdentifiers.vertex]: {
+		serviceName: "GCP Vertex AI",
+		serviceUrl: "https://console.cloud.google.com/vertex-ai",
+	},
+	[providerIdentifiers.xai]: { serviceName: "xAI", serviceUrl: "https://x.ai" },
+	[providerIdentifiers.sambanova]: { serviceName: "SambaNova", serviceUrl: "https://sambanova.ai" },
+	[providerIdentifiers.zai]: { serviceName: "Z.ai", serviceUrl: "https://z.ai" },
+	[providerIdentifiers.fireworks]: { serviceName: "Fireworks AI", serviceUrl: "https://fireworks.ai" },
+	[providerIdentifiers.friendli]: { serviceName: "Friendli", serviceUrl: "https://friendli.ai" },
+	[providerIdentifiers.minimax]: { serviceName: "MiniMax", serviceUrl: "https://minimax.chat" },
+	[providerIdentifiers.mimo]: { serviceName: "Xiaomi MiMo", serviceUrl: "https://platform.xiaomimimo.com" },
+	[providerIdentifiers.baseten]: { serviceName: "Baseten", serviceUrl: "https://baseten.co" },
+	[providerIdentifiers.ollama]: { serviceName: "Ollama", serviceUrl: "https://ollama.ai" },
+	[providerIdentifiers.lmstudio]: { serviceName: "LM Studio", serviceUrl: "https://lmstudio.ai/docs" },
+	[providerIdentifiers.vscodeLm]: {
 		serviceName: "VS Code LM",
 		serviceUrl: "https://code.visualstudio.com/api/extension-guides/language-model",
 	},
 }
 
 export const PROVIDER_DEFAULT_MODEL_IDS: Partial<Record<ProviderName, string>> = {
-	anthropic: anthropicDefaultModelId,
-	bedrock: bedrockDefaultModelId,
-	deepseek: deepSeekDefaultModelId,
-	moonshot: moonshotDefaultModelId,
-	gemini: geminiDefaultModelId,
-	mistral: mistralDefaultModelId,
-	"openai-native": openAiNativeDefaultModelId,
-	"qwen-code": qwenCodeDefaultModelId,
-	vertex: vertexDefaultModelId,
-	xai: xaiDefaultModelId,
-	sambanova: sambaNovaDefaultModelId,
-	zai: internationalZAiDefaultModelId,
-	fireworks: fireworksDefaultModelId,
-	minimax: minimaxDefaultModelId,
-	baseten: basetenDefaultModelId,
+	[providerIdentifiers.anthropic]: anthropicDefaultModelId,
+	[providerIdentifiers.bedrock]: bedrockDefaultModelId,
+	[providerIdentifiers.deepseek]: deepSeekDefaultModelId,
+	[providerIdentifiers.moonshot]: moonshotDefaultModelId,
+	[providerIdentifiers.kimiCode]: kimiCodeDefaultModelId,
+	[providerIdentifiers.gemini]: geminiDefaultModelId,
+	[providerIdentifiers.mistral]: mistralDefaultModelId,
+	[providerIdentifiers.openaiNative]: openAiNativeDefaultModelId,
+	[providerIdentifiers.qwenCode]: qwenCodeDefaultModelId,
+	[providerIdentifiers.vertex]: vertexDefaultModelId,
+	[providerIdentifiers.xai]: xaiDefaultModelId,
+	[providerIdentifiers.sambanova]: sambaNovaDefaultModelId,
+	[providerIdentifiers.zai]: internationalZAiDefaultModelId,
+	[providerIdentifiers.fireworks]: fireworksDefaultModelId,
+	[providerIdentifiers.friendli]: friendliDefaultModelId,
+	[providerIdentifiers.minimax]: minimaxDefaultModelId,
+	[providerIdentifiers.mimo]: mimoDefaultModelId,
+	[providerIdentifiers.baseten]: basetenDefaultModelId,
 }
 
 export const getProviderServiceConfig = (provider: ProviderName): ProviderServiceConfig => {
@@ -75,24 +99,96 @@ export const getProviderServiceConfig = (provider: ProviderName): ProviderServic
 
 export const getDefaultModelIdForProvider = (provider: ProviderName, apiConfiguration?: ProviderSettings): string => {
 	// Handle Z.ai's China/International entrypoint distinction
-	if (provider === "zai" && apiConfiguration) {
-		return apiConfiguration.zaiApiLine === "china_coding"
-			? mainlandZAiDefaultModelId
-			: internationalZAiDefaultModelId
+	if (provider === providerIdentifiers.zai && apiConfiguration) {
+		const apiLine = apiConfiguration.zaiApiLine ?? "international_coding"
+		return zaiApiLineConfigs[apiLine].isChina ? mainlandZAiDefaultModelId : internationalZAiDefaultModelId
 	}
 
 	return PROVIDER_DEFAULT_MODEL_IDS[provider] ?? ""
 }
 
+export type ProviderModelConfig = {
+	field: keyof ProviderSettings
+	default?: string
+}
+
+// Minimal per-provider config used by ApiOptions for model-id field wiring.
+// Kept in this file to keep ApiOptions.tsx from growing a second registry.
+const PROVIDER_MODEL_CONFIG: Partial<Record<ProviderName, ProviderModelConfig>> = {
+	[providerIdentifiers.openrouter]: { field: "openRouterModelId", default: openRouterDefaultModelId },
+	[providerIdentifiers.requesty]: { field: "requestyModelId", default: requestyDefaultModelId },
+	[providerIdentifiers.unbound]: { field: "unboundModelId", default: unboundDefaultModelId },
+	[providerIdentifiers.litellm]: { field: "litellmModelId", default: litellmDefaultModelId },
+	[providerIdentifiers.anthropic]: { field: "apiModelId", default: anthropicDefaultModelId },
+	[providerIdentifiers.openaiCodex]: { field: "apiModelId", default: openAiCodexDefaultModelId },
+	[providerIdentifiers.qwenCode]: { field: "apiModelId", default: qwenCodeDefaultModelId },
+	[providerIdentifiers.openaiNative]: { field: "apiModelId", default: openAiNativeDefaultModelId },
+	[providerIdentifiers.gemini]: { field: "apiModelId", default: geminiDefaultModelId },
+	[providerIdentifiers.deepseek]: { field: "apiModelId", default: deepSeekDefaultModelId },
+	[providerIdentifiers.moonshot]: { field: "apiModelId", default: moonshotDefaultModelId },
+	[providerIdentifiers.kimiCode]: { field: "apiModelId", default: kimiCodeDefaultModelId },
+	[providerIdentifiers.minimax]: { field: "apiModelId", default: minimaxDefaultModelId },
+	[providerIdentifiers.mimo]: { field: "apiModelId", default: mimoDefaultModelId },
+	[providerIdentifiers.mistral]: { field: "apiModelId", default: mistralDefaultModelId },
+	[providerIdentifiers.xai]: { field: "apiModelId", default: xaiDefaultModelId },
+	[providerIdentifiers.baseten]: { field: "apiModelId", default: basetenDefaultModelId },
+	[providerIdentifiers.bedrock]: { field: "apiModelId", default: bedrockDefaultModelId },
+	[providerIdentifiers.vertex]: { field: "apiModelId", default: vertexDefaultModelId },
+	[providerIdentifiers.sambanova]: { field: "apiModelId", default: sambaNovaDefaultModelId },
+	[providerIdentifiers.zai]: { field: "apiModelId" },
+	[providerIdentifiers.fireworks]: { field: "apiModelId", default: fireworksDefaultModelId },
+	[providerIdentifiers.friendli]: { field: "apiModelId", default: friendliDefaultModelId },
+	[providerIdentifiers.poe]: { field: "apiModelId", default: poeDefaultModelId },
+	[providerIdentifiers.vercelAiGateway]: {
+		field: "vercelAiGatewayModelId",
+		default: vercelAiGatewayDefaultModelId,
+	},
+	[providerIdentifiers.opencodeGo]: { field: "opencodeGoModelId", default: opencodeGoDefaultModelId },
+	[providerIdentifiers.kenari]: { field: "kenariModelId", default: kenariDefaultModelId },
+	[providerIdentifiers.nanogpt]: { field: "nanoGptModelId", default: nanoGptDefaultModelId },
+	[providerIdentifiers.zooGateway]: { field: "zooGatewayModelId", default: zooGatewayDefaultModelId },
+	[providerIdentifiers.openai]: { field: "openAiModelId" },
+	[providerIdentifiers.ollama]: { field: "ollamaModelId" },
+	[providerIdentifiers.lmstudio]: { field: "lmStudioModelId" },
+}
+
+export function getProviderModelConfig(provider: string, apiConfiguration?: ProviderSettings) {
+	const config = PROVIDER_MODEL_CONFIG[provider as ProviderName]
+	if (!config) return undefined
+
+	if (provider === providerIdentifiers.zai) {
+		return {
+			...config,
+			default: getDefaultModelIdForProvider(provider as ProviderName, apiConfiguration),
+		}
+	}
+
+	return config
+}
+
+// Custom mapping for doc URL slugs. Default is provider key.
+const PROVIDER_DOCS_SLUGS: Partial<Record<ProviderName, string>> = {
+	[providerIdentifiers.openaiNative]: "openai",
+	[providerIdentifiers.openai]: "openai-compatible",
+}
+
+export function getProviderDocsSlug(provider: string) {
+	return PROVIDER_DOCS_SLUGS[provider as ProviderName] ?? provider
+}
+
 export const getStaticModelsForProvider = (
 	provider: ProviderName,
 	customArnLabel?: string,
-	customModelLabel?: string,
+	apiConfiguration?: ProviderSettings,
 ): Record<string, ModelInfo> => {
+	if (provider === providerIdentifiers.zai) {
+		return getZAiModels(apiConfiguration?.zaiApiLine)
+	}
+
 	const models = MODELS_BY_PROVIDER[provider] ?? {}
 
 	// Add custom-arn option for Bedrock
-	if (provider === "bedrock") {
+	if (provider === providerIdentifiers.bedrock) {
 		return {
 			...models,
 			"custom-arn": {
@@ -100,19 +196,6 @@ export const getStaticModelsForProvider = (
 				contextWindow: 0,
 				supportsPromptCache: false,
 				description: customArnLabel ?? "Use Custom ARN",
-			},
-		}
-	}
-
-	// Add a manual model id option for Anthropic, so a custom base URL / proxy
-	// can serve a model that isn't in the static catalog.
-	if (provider === "anthropic") {
-		return {
-			...models,
-			[ANTHROPIC_CUSTOM_MODEL_ID]: {
-				...anthropicCustomModelInfoDefaults,
-				supportsReasoningEffort: [...anthropicCustomModelInfoDefaults.supportsReasoningEffort],
-				description: customModelLabel ?? "Use a custom model id",
 			},
 		}
 	}
@@ -132,16 +215,18 @@ export const isStaticModelProvider = (provider: ProviderName): boolean => {
  * and should not use the generic ModelPicker in ApiOptions
  */
 export const PROVIDERS_WITH_CUSTOM_MODEL_UI: ProviderName[] = [
-	"openrouter",
-	"requesty",
-	"unbound",
-	"openai", // OpenAI Compatible
-	"openai-codex", // OpenAI Codex has custom UI with auth and rate limits
-	"litellm",
-	"vercel-ai-gateway",
-	"ollama",
-	"lmstudio",
-	"vscode-lm",
+	providerIdentifiers.openrouter,
+	providerIdentifiers.requesty,
+	providerIdentifiers.unbound,
+	providerIdentifiers.openai, // OpenAI Compatible
+	providerIdentifiers.openaiCodex, // OpenAI Codex has custom UI with auth and rate limits
+	providerIdentifiers.kimiCode,
+	providerIdentifiers.litellm,
+	providerIdentifiers.vercelAiGateway,
+	providerIdentifiers.ollama,
+	providerIdentifiers.lmstudio,
+	providerIdentifiers.vscodeLm,
+	providerIdentifiers.moonshot, // Moonshot has custom ModelPicker inside Moonshot.tsx
 ]
 
 /**
@@ -161,13 +246,8 @@ export const handleModelChangeSideEffects = <K extends keyof ProviderSettings>(
 	setApiConfigurationField: (field: K, value: ProviderSettings[K]) => void,
 ): void => {
 	// Bedrock: Clear custom ARN if not using custom ARN option
-	if (provider === "bedrock" && modelId !== "custom-arn") {
+	if (provider === providerIdentifiers.bedrock && modelId !== "custom-arn") {
 		setApiConfigurationField("awsCustomArn" as K, "" as ProviderSettings[K])
-	}
-
-	// Anthropic: Clear the manually entered model id if not using the custom model option
-	if (provider === "anthropic" && modelId !== ANTHROPIC_CUSTOM_MODEL_ID) {
-		setApiConfigurationField("anthropicCustomModelId" as K, "" as ProviderSettings[K])
 	}
 
 	// All providers: Clear reasoning settings when switching models to allow

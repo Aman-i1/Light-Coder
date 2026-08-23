@@ -10,13 +10,15 @@ import {
 	ToolConfiguration,
 	ToolChoice,
 } from "@aws-sdk/client-bedrock-runtime"
+import { NodeHttpHandler } from "@smithy/node-http-handler"
 import OpenAI from "openai"
 import { fromIni } from "@aws-sdk/credential-providers"
 import { Anthropic } from "@anthropic-ai/sdk"
+import { HttpProxyAgent } from "http-proxy-agent"
+import { HttpsProxyAgent } from "https-proxy-agent"
 
 import {
 	type ModelInfo,
-	type ReasoningEffortExtended,
 	type ProviderSettings,
 	type BedrockModelId,
 	type BedrockServiceTier,
@@ -31,8 +33,10 @@ import {
 	BEDROCK_GLOBAL_INFERENCE_MODEL_IDS,
 	BEDROCK_SERVICE_TIER_MODEL_IDS,
 	BEDROCK_SERVICE_TIER_PRICING,
-	ANTHROPIC_EFFORT_VALUES,
+	SERVICE_TIER_KEY,
+	ApiProviderError,
 } from "@roo-code/types"
+import { TelemetryService } from "@roo-code/telemetry"
 
 import { ApiStream } from "../transform/stream"
 import { BaseProvider } from "./base-provider"
@@ -44,7 +48,8 @@ import { convertToBedrockConverseMessages as sharedConverter } from "../transfor
 import { getModelParams } from "../transform/model-params"
 import { shouldUseReasoningBudget } from "../../shared/api"
 import { normalizeToolSchema } from "../../utils/json-schema"
-import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
+import { getSystemProxyUrl } from "../../utils/networkProxy"
+import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata, CompletePromptOptions } from "../index"
 
 /************************************************************************************
  *
@@ -61,10 +66,21 @@ interface BedrockInferenceConfig {
 // Define interface for Bedrock additional model request fields
 // This includes thinking configuration, 1M context beta, and other model-specific parameters
 interface BedrockAdditionalModelFields {
-	// `adaptive` is used by Opus 5/4.8/4.7 and Sonnet 5, which reject a manual
-	// `budget_tokens` allowance; depth comes from `output_config.effort` instead.
-	thinking?: { type: "enabled"; budget_tokens: number } | { type: "adaptive" }
-	output_config?: { effort: string }
+	thinking?:
+		| {
+				type: "enabled"
+				budget_tokens: number
+		  }
+		| {
+				// Claude 4.7+ adaptive thinking - no budget_tokens, uses output_config.effort instead
+				type: "adaptive"
+				// "summarized" shows thinking content in UI; omit to keep thinking internal only
+				display?: "summarized" | "none"
+		  }
+	output_config?: {
+		// Claude 4.7+ effort levels: "low" | "medium" | "high" | "xhigh" | "max"
+		effort: string
+	}
 	anthropic_beta?: string[]
 	[key: string]: any // Add index signature to be compatible with DocumentType
 }
@@ -84,7 +100,7 @@ interface BedrockPayload {
 // AWS Bedrock service tiers (STANDARD, FLEX, PRIORITY) are specified at the top level
 // https://docs.aws.amazon.com/bedrock/latest/userguide/service-tiers-inference.html
 type BedrockPayloadWithServiceTier = BedrockPayload & {
-	service_tier?: BedrockServiceTier
+	[SERVICE_TIER_KEY]?: BedrockServiceTier
 }
 
 // Define specific types for content block events to avoid 'as any' usage
@@ -205,7 +221,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 	constructor(options: ProviderSettings) {
 		super()
 		this.options = options
-		let region = this.options.awsRegion
+		const region = this.options.awsRegion
 
 		// process the various user input options, be opinionated about the intent of the options
 		// and determine the model to use during inference and for cost calculations
@@ -252,7 +268,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		this.costModelConfig = this.getModel()
 
 		const clientConfig: BedrockRuntimeClientConfig = {
-			userAgentAppId: `RooCode#${Package.version}`,
+			userAgentAppId: `ZooCode#${Package.version}`,
 			region: this.options.awsRegion,
 			// Add the endpoint configuration when specified and enabled
 			...(this.options.awsBedrockEndpoint &&
@@ -283,7 +299,55 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			}
 		}
 
+		// When a corporate proxy is configured, Node resolves DNS locally before tunneling,
+		// causing ENOTFOUND for endpoints that only the proxy can reach. HttpProxyAgent and
+		// HttpsProxyAgent use CONNECT tunneling so the proxy handles DNS resolution instead.
+		//
+		// A custom endpoint (e.g. a VPC endpoint) is passed so NO_PROXY can bypass the proxy
+		// for directly-reachable hosts. For the default managed endpoint we don't reconstruct
+		// the hostname (the AWS SDK resolves it internally, and it varies by partition), so the
+		// proxy always applies there.
+		const proxyUrl = getSystemProxyUrl(
+			typeof clientConfig.endpoint === "string" ? clientConfig.endpoint : undefined,
+		)
+		if (proxyUrl) {
+			clientConfig.requestHandler = new NodeHttpHandler({
+				httpAgent: new HttpProxyAgent(proxyUrl),
+				httpsAgent: new HttpsProxyAgent(proxyUrl),
+				requestTimeout: 0,
+			})
+		}
+
 		this.client = new BedrockRuntimeClient(clientConfig)
+	}
+
+	/**
+	 * Detect models that require the adaptive-thinking API contract.
+	 *
+	 * Starting with Claude Opus 4.7 (and the matching Sonnet 4.7), and continuing
+	 * in Opus 4.8 / Sonnet 4.8, Claude Fable 5, Claude Sonnet 5, and Claude Opus 5,
+	 * Anthropic removed sampling parameters (temperature/top_p/top_k) and replaced
+	 * budget_tokens-based thinking with `thinking.type: "adaptive"` plus
+	 * `output_config.effort`. The migration guide from 4.7 → 4.8 confirms there
+	 * are no further breaking API changes, and Fable 5 / Sonnet 5 / Opus 5 keep the
+	 * same adaptive-thinking contract, so a single guard matches all generations.
+	 * Shared by createMessage and completePrompt so both request paths omit
+	 * temperature for these models (sending it causes a 400).
+	 *
+	 * Accepts a model ID (with or without a cross-region/global prefix) and strips
+	 * the prefix via parseBaseModelId before matching.
+	 */
+	private isAdaptiveThinkingModel(modelId: string): boolean {
+		const baseModelId = this.parseBaseModelId(modelId)
+		return (
+			baseModelId.includes("opus-4-7") ||
+			baseModelId.includes("opus-4-8") ||
+			baseModelId.includes("opus-5") ||
+			baseModelId.includes("fable-5") ||
+			baseModelId.includes("sonnet-4-7") ||
+			baseModelId.includes("sonnet-4-8") ||
+			baseModelId.includes("sonnet-5")
+		)
 	}
 
 	// Helper to guess model info from custom modelId string if not in bedrockModels
@@ -381,6 +445,12 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		let additionalModelRequestFields: BedrockAdditionalModelFields | undefined
 		let thinkingEnabled = false
 
+		// Detect models that require the adaptive-thinking API contract (Opus/Sonnet
+		// 4.7 and 4.8). See isAdaptiveThinkingModel for details. The same guard is
+		// reused in completePrompt so both request paths stay consistent.
+		const baseModelId = this.parseBaseModelId(modelConfig.id)
+		const isAdaptiveThinkingModel = this.isAdaptiveThinkingModel(modelConfig.id)
+
 		// Determine if thinking should be enabled
 		// metadata?.thinking?.enabled: Explicitly enabled through API metadata (direct request)
 		// shouldUseReasoningBudget(): Enabled through user settings (enableReasoningEffort = true)
@@ -390,56 +460,45 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			modelConfig.reasoning &&
 			modelConfig.reasoningBudget
 
-		if (modelConfig.info.supportsAdaptiveThinking) {
-			// Adaptive-thinking models always think; `budget_tokens` is rejected.
-			// Reasoning depth rides on `output_config.effort` instead.
+		if ((isThinkingExplicitlyEnabled || isThinkingEnabledBySettings) && modelConfig.info.supportsReasoningBudget) {
 			thinkingEnabled = true
-			additionalModelRequestFields = { thinking: { type: "adaptive" } }
-
-			if (
-				modelConfig.reasoningEffort &&
-				(ANTHROPIC_EFFORT_VALUES as readonly string[]).includes(modelConfig.reasoningEffort)
-			) {
-				additionalModelRequestFields.output_config = { effort: modelConfig.reasoningEffort }
-			}
-
-			logger.info("Adaptive thinking enabled for Bedrock request", {
-				ctx: "bedrock",
-				modelId: modelConfig.id,
-				thinking: additionalModelRequestFields.thinking,
-				outputConfig: additionalModelRequestFields.output_config,
-			})
-		} else if (
-			(isThinkingExplicitlyEnabled || isThinkingEnabledBySettings) &&
-			modelConfig.info.supportsReasoningBudget
-		) {
-			thinkingEnabled = true
-			additionalModelRequestFields = {
-				thinking: {
-					type: "enabled",
-					budget_tokens: metadata?.thinking?.maxThinkingTokens || modelConfig.reasoningBudget || 4096,
-				},
+			if (isAdaptiveThinkingModel) {
+				// Claude 4.7+ (incl. 4.8 and Fable 5) uses adaptive thinking with effort levels -
+				// budget_tokens causes a 400 error.
+				// display: "summarized" surfaces thinking content in Zoo Code UI.
+				// effort "xhigh" remains the recommended level for agentic coding tasks
+				// across 4.7, 4.8, and Fable 5 (4.8 changed the API default to "high"
+				// but the models continue to honour "xhigh" for deeper reasoning).
+				additionalModelRequestFields = {
+					thinking: { type: "adaptive", display: "summarized" },
+					output_config: { effort: "xhigh" },
+				}
+			} else {
+				additionalModelRequestFields = {
+					thinking: {
+						type: "enabled",
+						budget_tokens: metadata?.thinking?.maxThinkingTokens || modelConfig.reasoningBudget || 4096,
+					},
+				}
 			}
 			logger.info("Extended thinking enabled for Bedrock request", {
 				ctx: "bedrock",
 				modelId: modelConfig.id,
-				thinking: additionalModelRequestFields.thinking,
+				thinking: additionalModelRequestFields?.thinking,
 			})
 		}
 
 		const inferenceConfig: BedrockInferenceConfig = {
 			maxTokens: modelConfig.maxTokens || (modelConfig.info.maxTokens as number),
-			// Adaptive-thinking models reject the sampling parameters outright, so
-			// `supportsTemperature: false` means "omit the field" rather than "send
-			// the default".
-			...(modelConfig.info.supportsTemperature === false
+			// Claude 4.7+ (including 4.8) removed sampling parameters entirely -
+			// sending temperature causes a 400 error.
+			...(isAdaptiveThinkingModel
 				? {}
 				: { temperature: modelConfig.temperature ?? (this.options.modelTemperature as number) }),
 		}
 
 		// Check if 1M context is enabled for supported Claude 4 models
-		// Use parseBaseModelId to handle cross-region inference prefixes
-		const baseModelId = this.parseBaseModelId(modelConfig.id)
+		// Use parseBaseModelId to handle cross-region inference prefixes (computed above)
 		const is1MContextEnabled =
 			BEDROCK_1M_CONTEXT_MODEL_IDS.includes(baseModelId as any) && this.options.awsBedrock1MContext
 
@@ -495,7 +554,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			...(thinkingEnabled && { anthropic_version: "bedrock-2023-05-31" }),
 			toolConfig,
 			// Add service_tier as a top-level parameter (not inside additionalModelRequestFields)
-			...(useServiceTier && { service_tier: this.options.awsBedrockServiceTier }),
+			...(useServiceTier && { [SERVICE_TIER_KEY]: this.options.awsBedrockServiceTier }),
 		}
 
 		// Create AbortController with 10 minute timeout
@@ -559,8 +618,11 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 						//so that pricing, context window, caching etc have values that can be used
 						//However, we want to keep the id of the model to be the ID for the router for
 						//subsequent requests so they are sent back through the router
-						let invokedArnInfo = this.parseArn(streamEvent.trace.promptRouter.invokedModelId)
-						let invokedModel = this.getModelById(invokedArnInfo.modelId as string, invokedArnInfo.modelType)
+						const invokedArnInfo = this.parseArn(streamEvent.trace.promptRouter.invokedModelId)
+						const invokedModel = this.getModelById(
+							invokedArnInfo.modelId as string,
+							invokedArnInfo.modelType,
+						)
 						if (invokedModel) {
 							invokedModel.id = modelConfig.id
 							this.costModelConfig = invokedModel
@@ -709,8 +771,10 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			// Clear timeout on error
 			clearTimeout(timeoutId)
 
-			// Capture error message before processing
+			// Capture error in telemetry before processing
 			const errorMessage = error instanceof Error ? error.message : String(error)
+			const apiError = new ApiProviderError(errorMessage, this.providerName, modelConfig.id, "createMessage")
+			TelemetryService.instance.captureException(apiError)
 
 			// Check if this is a throttling error that should trigger retry logic
 			const errorType = this.getErrorType(error)
@@ -759,7 +823,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		}
 	}
 
-	async completePrompt(prompt: string): Promise<string> {
+	async completePrompt(prompt: string, options?: CompletePromptOptions): Promise<string> {
 		try {
 			const modelConfig = this.getModel()
 
@@ -772,8 +836,10 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 
 			const inferenceConfig: BedrockInferenceConfig = {
 				maxTokens: modelConfig.maxTokens || (modelConfig.info.maxTokens as number),
-				// See `createMessage`: adaptive-thinking models reject `temperature`.
-				...(modelConfig.info.supportsTemperature === false
+				// Claude 4.7+ (including 4.8) removed sampling parameters entirely -
+				// sending temperature causes a 400 error. Guard the non-stream path the
+				// same way createMessage does so completePrompt also works for these models.
+				...(this.isAdaptiveThinkingModel(modelConfig.id)
 					? {}
 					: { temperature: modelConfig.temperature ?? (this.options.modelTemperature as number) }),
 			}
@@ -818,9 +884,11 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			}
 			return ""
 		} catch (error) {
-			// Capture error message
+			// Capture error in telemetry
 			const model = this.getModel()
-			const providerErrorMessage = error instanceof Error ? error.message : String(error)
+			const telemetryErrorMessage = error instanceof Error ? error.message : String(error)
+			const apiError = new ApiProviderError(telemetryErrorMessage, this.providerName, model.id, "completePrompt")
+			TelemetryService.instance.captureException(apiError)
 
 			// Use the extracted error handling method for all errors
 			const errorResult = this.handleBedrockError(error, false) // false for non-streaming context
@@ -896,7 +964,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		}
 
 		// Get cache point placements
-		let strategy = new MultiPointStrategy(config)
+		const strategy = new MultiPointStrategy(config)
 		const cacheResult = strategy.determineOptimalCachePoints()
 
 		// Store cache point placements for future use if conversation ID is provided
@@ -960,7 +1028,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		 */
 
 		const arnRegex = /^arn:[^:]+:(?:bedrock|sagemaker):([^:]+):([^:]*):(?:([^\/]+)\/([\w\.\-:]+)|([^\/]+))$/
-		let match = arn.match(arnRegex)
+		const match = arn.match(arnRegex)
 
 		if (match && match[1] && match[3] && match[4]) {
 			// Create the result object
@@ -987,7 +1055,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			// Check if the original model ID had a region prefix
 			if (originalModelId && result.modelId !== originalModelId) {
 				// If the model ID changed after parsing, it had a region prefix
-				let prefix = originalModelId.replace(result.modelId, "")
+				const prefix = originalModelId.replace(result.modelId, "")
 				result.crossRegionInference = AwsBedrockHandler.isSystemInferenceProfile(prefix)
 			}
 
@@ -1081,7 +1149,6 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		temperature?: number
 		reasoning?: any
 		reasoningBudget?: number
-		reasoningEffort?: ReasoningEffortExtended
 	} {
 		if (this.costModelConfig?.id?.trim().length > 0) {
 			// Get model params for cost model config

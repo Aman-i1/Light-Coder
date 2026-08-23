@@ -1,11 +1,13 @@
 import { memo, type ReactNode, useState } from "react"
 import { Trans } from "react-i18next"
+import { SiDiscord, SiReddit, SiX } from "react-icons/si"
 import { VSCodeLink } from "@vscode/webview-ui-toolkit/react"
 
 import { Package } from "@roo/package"
 import { useAppTranslation } from "@src/i18n/TranslationContext"
 import { vscode } from "@src/utils/vscode"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@src/components/ui"
+import { EXTERNAL_LINKS } from "@src/constants/externalLinks"
 
 interface AnnouncementProps {
 	hideAnnouncement: () => void
@@ -18,9 +20,8 @@ interface AnnouncementProps {
  * announcement will render. As soon as an announcement is shown, the id will be
  * updated in state. This ensures that announcements are not shown more than
  * once, even if the user doesn't close it themselves.
+ * Release-specific copy is maintained in each locale's `chat.json` announcement keys.
  */
-
-const FEATURE_KEYS = ["effort", "chatUi", "selfConfig", "capabilities", "localModels"] as const
 
 const Announcement = ({ hideAnnouncement }: AnnouncementProps) => {
 	const { t } = useAppTranslation()
@@ -40,34 +41,64 @@ const Announcement = ({ hideAnnouncement }: AnnouncementProps) => {
 				<DialogHeader>
 					<DialogTitle>{t("chat:announcement.title", { version: Package.version })}</DialogTitle>
 				</DialogHeader>
-				<div className="text-sm leading-relaxed text-vscode-descriptionForeground">
-					<p className="mt-0">
-						<Trans
-							i18nKey="chat:announcement.intro"
-							components={{
-								rooCodeLink: <ExternalLink href="https://github.com/RooCodeInc/Roo-Code" />,
-							}}
-						/>
-					</p>
-					<p>{t("chat:announcement.whatsNew")}</p>
-					<ul className="my-0 pl-5">
-						{FEATURE_KEYS.map((key) => (
-							<li key={key}>{t(`chat:announcement.features.${key}`)}</li>
-						))}
-					</ul>
-					<p className="mb-0">{t("chat:announcement.signoff")}</p>
+				<div>
+					<div className="mb-4">
+						<p className="mb-3">{t("chat:announcement.release.heading")}</p>
+						<ul className="list-disc list-inside text-sm space-y-1.5">
+							<li>{t("chat:announcement.release.highlight1")}</li>
+							<li>{t("chat:announcement.release.highlight2")}</li>
+							<li>{t("chat:announcement.release.highlight3")}</li>
+						</ul>
+					</div>
+
+					<div className="mt-4 text-sm text-center text-vscode-descriptionForeground">
+						<div className="flex items-center justify-center gap-4">
+							<SocialLink
+								icon={<SiX className="w-4 h-4" aria-hidden />}
+								label="X"
+								href="https://x.com/ZooCodeDev"
+							/>
+							<SocialLink
+								icon={<SiDiscord className="w-4 h-4" aria-hidden />}
+								label="Discord"
+								href="https://discord.gg/VxfP4Vx3gX"
+							/>
+							<SocialLink
+								icon={<SiReddit className="w-4 h-4" aria-hidden />}
+								label="Reddit"
+								href="https://www.reddit.com/r/ZooCode/"
+							/>
+						</div>
+					</div>
+
+					<div className="mt-3 text-sm text-center text-vscode-descriptionForeground">
+						<Trans i18nKey="chat:announcement.support" components={{ githubLink: <GitHubLink /> }} />
+					</div>
 				</div>
 			</DialogContent>
 		</Dialog>
 	)
 }
 
-const ExternalLink = ({ children, href }: { children?: ReactNode; href: string }) => (
+const SocialLink = ({ icon, label, href }: { icon: ReactNode; label: string; href: string }) => (
 	<VSCodeLink
 		href={href}
+		className="inline-flex items-center gap-1"
 		onClick={(e) => {
 			e.preventDefault()
 			vscode.postMessage({ type: "openExternal", url: href })
+		}}>
+		{icon}
+		<span className="sr-only">{label}</span>
+	</VSCodeLink>
+)
+
+const GitHubLink = ({ children }: { children?: ReactNode }) => (
+	<VSCodeLink
+		href={EXTERNAL_LINKS.GITHUB_REPO}
+		onClick={(e) => {
+			e.preventDefault()
+			vscode.postMessage({ type: "openExternal", url: EXTERNAL_LINKS.GITHUB_REPO })
 		}}>
 		{children}
 	</VSCodeLink>

@@ -1,5 +1,4 @@
 import { useState, useCallback } from "react"
-import { TriangleAlert } from "lucide-react"
 import { useCopyToClipboard } from "@src/utils/clipboard"
 import { useAppTranslation } from "@src/i18n/TranslationContext"
 import { vscode } from "@src/utils/vscode"
@@ -203,10 +202,7 @@ export function ImageViewer({
 							borderRadius: "4px",
 							padding: "20px",
 						}}>
-						<span className="flex items-center gap-1.5" style={{ color: "var(--vscode-errorForeground)" }}>
-							<TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
-							{imageError}
-						</span>
+						<span style={{ color: "var(--vscode-errorForeground)" }}>⚠️ {imageError}</span>
 					</div>
 				) : (
 					<img

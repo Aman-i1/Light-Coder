@@ -14,17 +14,20 @@ import {
 	type ProviderSettingsEntry,
 	type TaskEvent,
 	type CreateTaskOptions,
+	type WebviewThemeFixture,
 	RooCodeEventName,
 	TaskCommandName,
 	isSecretStateKey,
 	IpcOrigin,
 	IpcMessageType,
-	openRouterDefaultModelId,
 } from "@roo-code/types"
 import { IpcServer } from "@roo-code/ipc"
 
 import { Package } from "../shared/package"
+import type { Mode } from "../shared/modes"
 import { ClineProvider } from "../core/webview/ClineProvider"
+import { Terminal } from "../integrations/terminal/Terminal"
+import { TerminalRegistry } from "../integrations/terminal/TerminalRegistry"
 import { openClineInNewTab } from "../activate/registerCommands"
 import { getCommands } from "../services/command/commands"
 import { getModels } from "../api/providers/fetchers/modelCache"
@@ -137,13 +140,7 @@ export class API extends EventEmitter<RooCodeEvents> implements RooCodeAPI {
 						break
 					case TaskCommandName.GetModels:
 						try {
-							const models = await getModels({
-								provider: "openrouter",
-							})
-
-							sendResponse(RooCodeEventName.ModelsResponse, [
-								models || { [openRouterDefaultModelId]: {} },
-							])
+							sendResponse(RooCodeEventName.ModelsResponse, [{}])
 						} catch (error) {
 							sendResponse(RooCodeEventName.ModelsResponse, [{}])
 						}
@@ -197,7 +194,7 @@ export class API extends EventEmitter<RooCodeEvents> implements RooCodeAPI {
 			provider = this.sidebarProvider
 		}
 
-		await provider.removeClineFromStack()
+		await provider.evictCurrentTask()
 		await provider.postStateToWebview()
 		await provider.postMessageToWebview({ type: "action", action: "chatButtonClicked" })
 		await provider.postMessageToWebview({ type: "invoke", invoke: "newChat", text, images })
@@ -240,18 +237,36 @@ export class API extends EventEmitter<RooCodeEvents> implements RooCodeAPI {
 		}
 	}
 
+	public async getTaskHistoryItem(taskId: string) {
+		const item = this.sidebarProvider.taskHistoryStore.get(taskId)
+		return item ? structuredClone(item) : undefined
+	}
+
+	public async getTaskApiConversationHistoryLength(taskId: string): Promise<number> {
+		try {
+			const { apiConversationHistory } = await this.sidebarProvider.getTaskWithId(taskId)
+			return apiConversationHistory.length
+		} catch {
+			return 0
+		}
+	}
+
 	public getCurrentTaskStack() {
 		return this.sidebarProvider.getCurrentTaskStack()
 	}
 
 	public async clearCurrentTask(_lastMessage?: string) {
 		// Legacy finishSubTask removed; clear current by closing active task instance.
-		await this.sidebarProvider.removeClineFromStack()
+		await this.sidebarProvider.evictCurrentTask()
 		await this.sidebarProvider.postStateToWebview()
 	}
 
 	public async cancelCurrentTask() {
 		await this.sidebarProvider.cancelTask()
+	}
+
+	public async abandonSubtask(childTaskId: string): Promise<boolean> {
+		return this.sidebarProvider.abandonSubtask(childTaskId)
 	}
 
 	public async sendMessage(text?: string, images?: string[]) {
@@ -292,8 +307,16 @@ export class API extends EventEmitter<RooCodeEvents> implements RooCodeAPI {
 		await this.sidebarProvider.postMessageToWebview({ type: "invoke", invoke: "secondaryButtonClick" })
 	}
 
+	public async approveCurrentAsk() {
+		this.sidebarProvider.getCurrentTask()?.approveAsk()
+	}
+
 	public isReady() {
 		return this.sidebarProvider.viewLaunched
+	}
+
+	public captureWebviewThemeFixture(): Promise<WebviewThemeFixture> {
+		return this.sidebarProvider.requestWebviewThemeFixture()
 	}
 
 	private async waitForWebviewLaunch(timeoutMs: number): Promise<boolean> {
@@ -419,6 +442,17 @@ export class API extends EventEmitter<RooCodeEvents> implements RooCodeAPI {
 
 			this.emit(RooCodeEventName.TaskCreated, task.taskId)
 		})
+
+		// Delegation events are emitted by the provider, not by individual task instances.
+		provider.on(RooCodeEventName.TaskDelegated, (parentTaskId, childTaskId) => {
+			;(this.emit as any)(RooCodeEventName.TaskDelegated, parentTaskId, childTaskId)
+		})
+		provider.on(RooCodeEventName.TaskDelegationCompleted, (parentTaskId, childTaskId, summary) => {
+			;(this.emit as any)(RooCodeEventName.TaskDelegationCompleted, parentTaskId, childTaskId, summary)
+		})
+		provider.on(RooCodeEventName.TaskDelegationResumed, (parentTaskId, childTaskId) => {
+			;(this.emit as any)(RooCodeEventName.TaskDelegationResumed, parentTaskId, childTaskId)
+		})
 	}
 
 	// Logging
@@ -477,7 +511,23 @@ export class API extends EventEmitter<RooCodeEvents> implements RooCodeAPI {
 	public async setConfiguration(values: RooCodeSettings) {
 		await this.sidebarProvider.contextProxy.setValues(values)
 		await this.sidebarProvider.providerSettingsManager.saveConfig(values.currentApiConfigName || "default", values)
+		if (values.modeApiConfigs) {
+			await Promise.all(
+				Object.entries(values.modeApiConfigs).map(([mode, configId]) =>
+					this.sidebarProvider.providerSettingsManager.setModeConfig(mode as Mode, configId),
+				),
+			)
+		}
 		await this.sidebarProvider.postStateToWebview()
+	}
+
+	public setTerminalProfile(name: string | undefined): void {
+		const previousProfile = Terminal.getTerminalProfile()
+		Terminal.setTerminalProfile(name)
+
+		if (Terminal.getTerminalProfile() !== previousProfile) {
+			TerminalRegistry.closeIdleTerminals()
+		}
 	}
 
 	// Provider Profile Management

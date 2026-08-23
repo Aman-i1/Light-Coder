@@ -11,13 +11,15 @@ vitest.mock("../utils/timeout-config", () => ({
 
 import { getApiRequestTimeout } from "../utils/timeout-config"
 
+import { clearAllMocks } from "../../../test-utils/reset"
+
 // Mock OpenAI and capture constructor calls
 const mockOpenAIConstructor = vitest.fn()
 
 vitest.mock("openai", () => {
 	return {
 		__esModule: true,
-		default: vitest.fn().mockImplementation((config) => {
+		default: vitest.fn().mockImplementation(function (config) {
 			mockOpenAIConstructor(config)
 			return {
 				chat: {
@@ -56,7 +58,7 @@ class TestOpenAiCompatibleProvider extends BaseOpenAiCompatibleProvider<"test-mo
 
 describe("BaseOpenAiCompatibleProvider Timeout Configuration", () => {
 	beforeEach(() => {
-		vitest.clearAllMocks()
+		clearAllMocks()
 	})
 
 	it("should call getApiRequestTimeout when creating the provider", () => {

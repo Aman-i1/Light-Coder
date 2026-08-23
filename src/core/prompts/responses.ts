@@ -34,9 +34,9 @@ export const formatResponse = {
 		JSON.stringify({
 			status: "error",
 			type: "access_denied",
-			message: "Access blocked by .lightcoderignore",
+			message: "Access blocked by .rooignore",
 			path,
-			suggestion: "Try to continue without this file, or ask the user to update the .lightcoderignore file",
+			suggestion: "Try to continue without this file, or ask the user to update the .rooignore file",
 		}),
 
 	noToolsUsed: () => {

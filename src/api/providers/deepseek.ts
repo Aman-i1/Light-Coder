@@ -6,6 +6,8 @@ import {
 	deepSeekDefaultModelId,
 	DEEP_SEEK_DEFAULT_TEMPERATURE,
 	OPENAI_AZURE_AI_INFERENCE_PATH,
+	type ModelInfo,
+	DeepSeekModelId,
 } from "@roo-code/types"
 
 import type { ApiHandlerOptions } from "../../shared/api"
@@ -15,18 +17,75 @@ import { getModelParams } from "../transform/model-params"
 import { convertToR1Format } from "../transform/r1-format"
 
 import { OpenAiHandler } from "./openai"
+import { NOT_PROVIDED } from "./constants"
+import { extractReasoningFromDelta } from "./utils/extract-reasoning"
 import type { ApiHandlerCreateMessageMetadata } from "../index"
+import { handleOpenAIError } from "./utils/error-handler"
 
 // Custom interface for DeepSeek params to support thinking mode
-type DeepSeekChatCompletionParams = OpenAI.Chat.ChatCompletionCreateParamsStreaming & {
+type DeepSeekChatCompletionParams = Omit<OpenAI.Chat.ChatCompletionCreateParamsStreaming, "reasoning_effort"> & {
 	thinking?: { type: "enabled" | "disabled" }
+	reasoning_effort?: "low" | "high" | "max"
+}
+
+const deepSeekV4ThinkingModels = new Set(["deepseek-v4-flash", "deepseek-v4-pro"])
+const supportsDeepSeekThinkingToggle = (modelId: string) => deepSeekV4ThinkingModels.has(modelId)
+
+// Only known V4 models and the legacy reasoner alias support DeepSeek's
+// thinking fields. Custom model IDs still fall back to default metadata, but
+// should not receive V4-only request parameters.
+const isDeepSeekThinkingEnabled = (modelId: string, options: ApiHandlerOptions) => {
+	if (options.enableReasoningEffort === false || options.reasoningEffort === "disable") {
+		return false
+	}
+
+	return supportsDeepSeekThinkingToggle(modelId)
+}
+
+// https://api-docs.deepseek.com/guides/thinking_mode/
+export const normalizeDeepSeekReasoningEffort = (
+	modelId: DeepSeekModelId,
+	reasoningEffort?: string,
+): "low" | "high" | "max" | undefined => {
+	// still check the modelId so non-supported models won't produce reasoning efforts
+	switch (modelId) {
+		case "deepseek-v4-flash":
+		case "deepseek-v4-pro":
+			switch (reasoningEffort) {
+				case "low":
+					return "low"
+
+				case "medium":
+				case "high":
+				case "xhigh":
+					return "high"
+
+				case "max":
+					return "max"
+			}
+	}
+
+	return undefined
+}
+
+// Use the computed maxTokens from getModelParams rather than raw model metadata.
+// V4 advertises a 384K maximum output, but the project convention caps most
+// models to 20% of context unless the user explicitly overrides modelMaxTokens.
+const addDeepSeekMaxTokensIfNeeded = (
+	requestOptions: DeepSeekChatCompletionParams,
+	options: ApiHandlerOptions,
+	computedMaxTokens?: number,
+) => {
+	if (options.includeMaxTokens === true) {
+		requestOptions.max_completion_tokens = options.modelMaxTokens || computedMaxTokens
+	}
 }
 
 export class DeepSeekHandler extends OpenAiHandler {
 	constructor(options: ApiHandlerOptions) {
 		super({
 			...options,
-			openAiApiKey: options.deepSeekApiKey ?? "not-provided",
+			openAiApiKey: options.deepSeekApiKey ?? NOT_PROVIDED,
 			openAiModelId: options.apiModelId ?? deepSeekDefaultModelId,
 			openAiBaseUrl: options.deepSeekBaseUrl || "https://api.deepseek.com",
 			openAiStreamingEnabled: true,
@@ -52,15 +111,20 @@ export class DeepSeekHandler extends OpenAiHandler {
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
-		const modelId = this.options.apiModelId ?? deepSeekDefaultModelId
-		const { info: modelInfo } = this.getModel()
+		const modelId = (this.options.apiModelId as DeepSeekModelId) ?? deepSeekDefaultModelId
+		const { info: modelInfo, temperature, reasoningEffort, maxTokens } = this.getModel()
 
-		// Check if this is a thinking-enabled model (deepseek-reasoner)
-		const isThinkingModel = modelId.includes("deepseek-reasoner")
+		const isThinkingModel = isDeepSeekThinkingEnabled(modelId, this.options)
+		const thinking = supportsDeepSeekThinkingToggle(modelId)
+			? ({ type: isThinkingModel ? "enabled" : "disabled" } as const)
+			: isThinkingModel
+				? ({ type: "enabled" } as const)
+				: undefined
+		const deepSeekReasoningEffort = normalizeDeepSeekReasoningEffort(modelId, reasoningEffort)
 
 		// Convert messages to R1 format (merges consecutive same-role messages)
 		// This is required for DeepSeek which does not support successive messages with the same role
-		// For thinking models (deepseek-reasoner), enable mergeToolResultText to preserve reasoning_content
+		// For thinking models, enable mergeToolResultText to preserve reasoning_content
 		// during tool call sequences. Without this, environment_details text after tool_results would
 		// create user messages that cause DeepSeek to drop all previous reasoning_content.
 		// See: https://api-docs.deepseek.com/guides/thinking_mode
@@ -70,19 +134,18 @@ export class DeepSeekHandler extends OpenAiHandler {
 
 		const requestOptions: DeepSeekChatCompletionParams = {
 			model: modelId,
-			temperature: this.options.modelTemperature ?? DEEP_SEEK_DEFAULT_TEMPERATURE,
+			...(!isThinkingModel && { temperature: temperature ?? DEEP_SEEK_DEFAULT_TEMPERATURE }),
 			messages: convertedMessages,
 			stream: true as const,
 			stream_options: { include_usage: true },
-			// Enable thinking mode for deepseek-reasoner or when tools are used with thinking model
-			...(isThinkingModel && { thinking: { type: "enabled" } }),
+			...(thinking && { thinking }),
+			...(deepSeekReasoningEffort && { reasoning_effort: deepSeekReasoningEffort }),
 			tools: this.convertToolsForOpenAI(metadata?.tools),
 			tool_choice: metadata?.tool_choice,
 			parallel_tool_calls: metadata?.parallelToolCalls ?? true,
 		}
 
-		// Add max_tokens if needed
-		this.addMaxTokensIfNeeded(requestOptions, modelInfo)
+		addDeepSeekMaxTokensIfNeeded(requestOptions, this.options, maxTokens)
 
 		// Check if base URL is Azure AI Inference (for DeepSeek via Azure)
 		const isAzureAiInference = this._isAzureAiInference(this.options.deepSeekBaseUrl)
@@ -90,11 +153,10 @@ export class DeepSeekHandler extends OpenAiHandler {
 		let stream
 		try {
 			stream = await this.client.chat.completions.create(
-				requestOptions,
+				requestOptions as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming,
 				isAzureAiInference ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {},
 			)
 		} catch (error) {
-			const { handleOpenAIError } = await import("./utils/openai-error-handler")
 			throw handleOpenAIError(error, "DeepSeek")
 		}
 
@@ -113,11 +175,9 @@ export class DeepSeekHandler extends OpenAiHandler {
 
 			// Handle reasoning_content from DeepSeek's interleaved thinking
 			// This is the proper way DeepSeek sends thinking content in streaming
-			if ("reasoning_content" in delta && delta.reasoning_content) {
-				yield {
-					type: "reasoning",
-					text: (delta.reasoning_content as string) || "",
-				}
+			const reasoningText = extractReasoningFromDelta(delta)
+			if (reasoningText) {
+				yield { type: "reasoning", text: reasoningText }
 			}
 
 			// Handle tool calls

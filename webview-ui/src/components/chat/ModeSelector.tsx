@@ -2,12 +2,14 @@ import React from "react"
 import { Fzf } from "fzf"
 import { Check, X } from "lucide-react"
 
-import { type ModeConfig, type CustomModePrompts } from "@roo-code/types"
+import { type ModeConfig, type CustomModePrompts, TelemetryEventName } from "@roo-code/types"
 
 import { type Mode, getAllModes, defaultModeSlug } from "@roo/modes"
 
 import { vscode } from "@/utils/vscode"
+import { telemetryClient } from "@/utils/TelemetryClient"
 import { cn } from "@/lib/utils"
+import { enabledSelectorTriggerClassName, selectorTriggerClassName } from "@/components/ui/selectorTriggerStyles"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { useAppTranslation } from "@/i18n/TranslationContext"
 import { useRooPortal } from "@/components/ui/hooks/useRooPortal"
@@ -51,6 +53,9 @@ export const ModeSelector = ({
 	const { t } = useAppTranslation()
 
 	const trackModeSelectorOpened = React.useCallback(() => {
+		// Track telemetry every time the mode selector is opened.
+		telemetryClient.capture(TelemetryEventName.MODE_SELECTOR_OPENED)
+
 		// Track first-time usage for UI purposes.
 		if (!hasOpenedModeSelector) {
 			setHasOpenedModeSelector(true)
@@ -211,30 +216,16 @@ export const ModeSelector = ({
 	// Combine instruction text for tooltip.
 	const instructionText = `${t("chat:modeSelector.description")} ${modeShortcutText}`
 
-	// Get file restriction for currently selected mode
-	const selectedEditGroup = selectedMode?.groups?.find(
-		(g) => Array.isArray(g) && g[0] === "edit" && (g[1] as any)?.fileRegex,
-	) as [string, { fileRegex: string; description?: string }] | undefined
-	const selectedRestrictionText = selectedEditGroup?.[1]?.description
-		? ` • Writes: ${selectedEditGroup[1].description}`
-		: selectedEditGroup?.[1]?.fileRegex
-			? ` • Writes: /${selectedEditGroup[1].fileRegex}/`
-			: ""
-	const tooltipContent = `${title}${selectedRestrictionText}`
-
 	return (
 		<Popover open={open} onOpenChange={onOpenChange} data-testid="mode-selector-root">
-			<StandardTooltip content={tooltipContent}>
+			<StandardTooltip content={title}>
 				<PopoverTrigger
 					disabled={disabled}
 					data-testid="mode-selector-trigger"
 					className={cn(
 						"inline-flex items-center relative whitespace-nowrap px-1.5 py-1 text-xs",
-						"bg-transparent border border-[rgba(255,255,255,0.08)] rounded-md text-vscode-foreground",
-						"transition-all duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-vscode-focusBorder focus-visible:ring-inset",
-						disabled
-							? "opacity-50 cursor-not-allowed"
-							: "opacity-90 hover:opacity-100 hover:bg-[rgba(255,255,255,0.03)] hover:border-[rgba(255,255,255,0.15)] cursor-pointer",
+						selectorTriggerClassName,
+						disabled ? "opacity-50 cursor-not-allowed" : enabledSelectorTriggerClassName,
 						triggerClassName,
 						!disabled && !hasOpenedModeSelector
 							? "bg-primary opacity-90 hover:bg-primary-hover text-vscode-button-foreground"
@@ -286,13 +277,6 @@ export const ModeSelector = ({
 							<div className="py-1">
 								{filteredModes.map((mode) => {
 									const isSelected = mode.slug === value
-									const editGroup = mode.groups?.find(
-										(g) => Array.isArray(g) && g[0] === "edit" && (g[1] as any)?.fileRegex,
-									) as [string, { fileRegex: string; description?: string }] | undefined
-									const fileRestriction =
-										editGroup?.[1]?.description ||
-										(editGroup?.[1]?.fileRegex ? `/${editGroup[1].fileRegex}/` : undefined)
-
 									return (
 										<div
 											key={mode.slug}
@@ -313,11 +297,6 @@ export const ModeSelector = ({
 														{mode.description}
 													</div>
 												)}
-												{fileRestriction && (
-													<div className="text-[11px] text-vscode-descriptionForeground/80 truncate">
-														Writes: {fileRestriction}
-													</div>
-												)}
 											</div>
 											{isSelected && <Check className="ml-auto size-4 p-0.5" />}
 										</div>
@@ -330,6 +309,21 @@ export const ModeSelector = ({
 					{/* Bottom bar with buttons on left and title on right */}
 					<div className="flex flex-row items-center justify-between px-2 py-2 border-t border-vscode-dropdown-border">
 						<div className="flex flex-row gap-1">
+							<IconButton
+								iconClass="codicon-extensions"
+								title={t("chat:modeSelector.marketplace")}
+								onClick={() => {
+									window.postMessage(
+										{
+											type: "action",
+											action: "marketplaceButtonClicked",
+											values: { marketplaceTab: "mode" },
+										},
+										"*",
+									)
+									setOpen(false)
+								}}
+							/>
 							<IconButton
 								iconClass="codicon-settings-gear"
 								title={t("chat:modeSelector.settings")}

@@ -1,31 +1,40 @@
 // npx vitest run src/api/providers/__tests__/anthropic.spec.ts
 
-import { anthropicDefaultModelId } from "@roo-code/types"
-
 import { AnthropicHandler } from "../anthropic"
 import { ApiHandlerOptions } from "../../../shared/api"
+import { asyncStreamFrom, collectStream } from "../../../test-utils/stream"
+import { clearAllMocks } from "../../../test-utils/reset"
+
+// Mock TelemetryService
+vitest.mock("@roo-code/telemetry", () => ({
+	TelemetryService: {
+		instance: {
+			captureException: vitest.fn(),
+		},
+	},
+}))
 
 const mockCreate = vitest.fn()
 
 vitest.mock("@anthropic-ai/sdk", () => {
-	const mockAnthropicConstructor = vitest.fn().mockImplementation(() => ({
-		messages: {
-			create: mockCreate.mockImplementation(async (options) => {
-				if (!options.stream) {
-					return {
-						id: "test-completion",
-						content: [{ type: "text", text: "Test response" }],
-						role: "assistant",
-						model: options.model,
-						usage: {
-							input_tokens: 10,
-							output_tokens: 5,
-						},
+	const mockAnthropicConstructor = vitest.fn().mockImplementation(function () {
+		return {
+			messages: {
+				create: mockCreate.mockImplementation(async (options) => {
+					if (!options.stream) {
+						return {
+							id: "test-completion",
+							content: [{ type: "text", text: "Test response" }],
+							role: "assistant",
+							model: options.model,
+							usage: {
+								input_tokens: 10,
+								output_tokens: 5,
+							},
+						}
 					}
-				}
-				return {
-					async *[Symbol.asyncIterator]() {
-						yield {
+					return asyncStreamFrom([
+						{
 							type: "message_start",
 							message: {
 								usage: {
@@ -35,27 +44,27 @@ vitest.mock("@anthropic-ai/sdk", () => {
 									cache_read_input_tokens: 10,
 								},
 							},
-						}
-						yield {
+						},
+						{
 							type: "content_block_start",
 							index: 0,
 							content_block: {
 								type: "text",
 								text: "Hello",
 							},
-						}
-						yield {
+						},
+						{
 							type: "content_block_delta",
 							delta: {
 								type: "text_delta",
 								text: " world",
 							},
-						}
-					},
-				}
-			}),
-		},
-	}))
+						},
+					])
+				}),
+			},
+		}
+	})
 
 	return {
 		Anthropic: mockAnthropicConstructor,
@@ -77,7 +86,7 @@ describe("AnthropicHandler", () => {
 			apiModelId: "claude-3-5-sonnet-20241022",
 		}
 		handler = new AnthropicHandler(mockOptions)
-		vitest.clearAllMocks()
+		clearAllMocks()
 	})
 
 	describe("constructor", () => {
@@ -137,56 +146,6 @@ describe("AnthropicHandler", () => {
 			expect(mockAnthropicConstructor.mock.calls[0]![0]!.authToken).toEqual("test-api-key")
 			expect(mockAnthropicConstructor.mock.calls[0]![0]!.apiKey).toBeUndefined()
 		})
-
-		it("sends a real User-Agent instead of the SDK's minified class name", () => {
-			new AnthropicHandler({ ...mockOptions })
-
-			const headers = mockAnthropicConstructor.mock.calls[0]![0]!.defaultHeaders as Record<string, string>
-			expect(headers["User-Agent"]).toMatch(/^RooCode\//)
-		})
-
-		it("forwards anthropicHeaders as defaultHeaders when a custom base URL is set", () => {
-			new AnthropicHandler({
-				...mockOptions,
-				anthropicBaseUrl: "https://custom.anthropic.com",
-				anthropicHeaders: { "X-Tenant-Id": "acme", "X-Org": "eng" },
-			})
-
-			expect(mockAnthropicConstructor.mock.calls[0]![0]!.defaultHeaders).toMatchObject({
-				"X-Tenant-Id": "acme",
-				"X-Org": "eng",
-				"User-Agent": expect.stringMatching(/^RooCode\//),
-			})
-		})
-
-		it("lets anthropicHeaders override the default User-Agent for gateways that filter on it", () => {
-			new AnthropicHandler({
-				...mockOptions,
-				anthropicBaseUrl: "https://custom.anthropic.com",
-				anthropicHeaders: { "User-Agent": "MyGatewayClient/1.0" },
-			})
-
-			const headers = mockAnthropicConstructor.mock.calls[0]![0]!.defaultHeaders as Record<string, string>
-			expect(headers["User-Agent"]).toEqual("MyGatewayClient/1.0")
-		})
-
-		it("ignores anthropicHeaders when no custom base URL is set", () => {
-			new AnthropicHandler({ ...mockOptions, anthropicHeaders: { "X-Tenant-Id": "acme" } })
-
-			expect(mockAnthropicConstructor.mock.calls[0]![0]!.defaultHeaders).not.toHaveProperty("X-Tenant-Id")
-		})
-
-		it("still sends the default headers when anthropicHeaders is empty", () => {
-			new AnthropicHandler({
-				...mockOptions,
-				anthropicBaseUrl: "https://custom.anthropic.com",
-				anthropicHeaders: {},
-			})
-
-			expect(mockAnthropicConstructor.mock.calls[0]![0]!.defaultHeaders).toMatchObject({
-				"User-Agent": expect.stringMatching(/^RooCode\//),
-			})
-		})
 	})
 
 	describe("createMessage", () => {
@@ -208,10 +167,7 @@ describe("AnthropicHandler", () => {
 				},
 			])
 
-			const chunks: any[] = []
-			for await (const chunk of stream) {
-				chunks.push(chunk)
-			}
+			const chunks: any[] = await collectStream(stream)
 
 			// Verify usage information
 			const usageChunk = chunks.find((chunk) => chunk.type === "usage")
@@ -245,98 +201,280 @@ describe("AnthropicHandler", () => {
 				},
 			])
 
-			for await (const _chunk of stream) {
-				// Consume stream
-			}
+			await collectStream(stream)
 
 			const requestOptions = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[1]
 			expect(requestOptions?.headers?.["anthropic-beta"]).toContain("context-1m-2025-08-07")
 		})
 
-		const lastBody = () => mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[0]
-		const lastHeaders = () => mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[1]?.headers
+		it("should not require the 1M context beta header for Claude Opus 4.7", async () => {
+			const opus47Handler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-opus-4-7",
+				anthropicBeta1MContext: true,
+			})
 
-		const drain = async (h: AnthropicHandler) => {
-			const stream = h.createMessage(systemPrompt, [
-				{ role: "user", content: [{ type: "text" as const, text: "Hello" }] },
+			const stream = opus47Handler.createMessage(systemPrompt, [
+				{
+					role: "user",
+					content: [{ type: "text" as const, text: "Hello" }],
+				},
 			])
 
-			for await (const _chunk of stream) {
-				// Consume stream
-			}
-		}
+			await collectStream(stream)
 
-		it("sends adaptive thinking and effort, and omits temperature, for Claude Opus 5", async () => {
-			await drain(new AnthropicHandler({ apiKey: "test-api-key", apiModelId: "claude-opus-5" }))
-
-			const body = lastBody()
-			expect(body.model).toBe("claude-opus-5")
-			expect(body.thinking).toEqual({ type: "adaptive" })
-			expect(body.output_config).toEqual({ effort: "high" })
-			// `temperature`/`top_p`/`top_k` are rejected outright by these models.
-			expect(body).not.toHaveProperty("temperature")
-			// Natively 1M context, so it must not opt into the long-context beta.
-			expect(lastHeaders()?.["anthropic-beta"]).not.toContain("context-1m-2025-08-07")
-			// Prompt caching still applies, driven by `supportsPromptCache`.
-			expect(lastHeaders()?.["anthropic-beta"]).toContain("prompt-caching-2024-07-31")
+			const requestBody = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[0]
+			const requestOptions = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[1]
+			expect(requestBody?.temperature).toBeUndefined()
+			expect(requestOptions?.headers?.["anthropic-beta"]).toContain("prompt-caching-2024-07-31")
+			expect(requestOptions?.headers?.["anthropic-beta"]).not.toContain("context-1m-2025-08-07")
 		})
 
-		it("honors an explicit reasoning effort override on adaptive-thinking models", async () => {
-			await drain(
-				new AnthropicHandler({ apiKey: "test-api-key", apiModelId: "claude-opus-5", reasoningEffort: "max" }),
-			)
+		it("should use adaptive thinking for Claude Opus 4.7 when reasoning is enabled", async () => {
+			const opus47Handler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-opus-4-7",
+				enableReasoningEffort: true,
+			})
 
-			expect(lastBody().output_config).toEqual({ effort: "max" })
+			const stream = opus47Handler.createMessage(systemPrompt, [
+				{
+					role: "user",
+					content: [{ type: "text" as const, text: "Hello" }],
+				},
+			])
+
+			await collectStream(stream)
+
+			const requestBody = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[0]
+			expect(requestBody?.thinking).toEqual({ type: "adaptive" })
+			expect(requestBody?.max_tokens).toBe(16384)
 		})
 
-		it("drops an effort value the Anthropic API does not accept", async () => {
-			// "minimal" is a valid Roo setting that can be carried over from
-			// another provider, but Anthropic rejects it in `output_config`.
-			await drain(
-				new AnthropicHandler({
-					apiKey: "test-api-key",
-					apiModelId: "claude-opus-5",
-					reasoningEffort: "minimal",
-				}),
-			)
+		it("should omit thinking for Claude Opus 4.7 when reasoning is disabled", async () => {
+			const opus47Handler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-opus-4-7",
+				enableReasoningEffort: false,
+			})
 
-			const body = lastBody()
-			expect(body).not.toHaveProperty("output_config")
-			expect(body.thinking).toEqual({ type: "adaptive" })
+			const stream = opus47Handler.createMessage(systemPrompt, [
+				{
+					role: "user",
+					content: [{ type: "text" as const, text: "Hello" }],
+				},
+			])
+
+			await collectStream(stream)
+
+			const requestBody = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[0]
+			expect(requestBody?.thinking).toBeUndefined()
+			expect(requestBody?.max_tokens).toBe(8192)
 		})
 
-		it("keeps temperature and budget-style thinking for pre-adaptive models", async () => {
-			await drain(
-				new AnthropicHandler({
-					apiKey: "test-api-key",
-					apiModelId: "claude-sonnet-4-5",
-					enableReasoningEffort: true,
-				}),
-			)
+		it("should preserve custom maxTokens for Claude Opus 4.7 when reasoning is enabled", async () => {
+			const opus47Handler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-opus-4-7",
+				enableReasoningEffort: true,
+				modelMaxTokens: 32768,
+			})
 
-			const body = lastBody()
-			expect(body.temperature).toBe(1.0)
-			expect(body.thinking).toEqual({ type: "enabled", budget_tokens: 8192 })
-			expect(body).not.toHaveProperty("output_config")
+			const stream = opus47Handler.createMessage(systemPrompt, [
+				{
+					role: "user",
+					content: [{ type: "text" as const, text: "Hello" }],
+				},
+			])
+
+			await collectStream(stream)
+
+			const requestBody = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[0]
+			expect(requestBody?.thinking).toEqual({ type: "adaptive" })
+			expect(requestBody?.max_tokens).toBe(32768)
 		})
 
-		it("sends a manually entered model id verbatim", async () => {
-			await drain(
-				new AnthropicHandler({
-					apiKey: "test-api-key",
-					apiModelId: "custom-model",
-					anthropicBaseUrl: "https://example.invalid",
-					anthropicUseAuthToken: true,
-					anthropicCustomModelId: "some-unreleased-model",
-				}),
-			)
+		it("should not require the 1M context beta header for Claude Opus 4.8", async () => {
+			const opus48Handler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-opus-4-8",
+				anthropicBeta1MContext: true,
+			})
 
-			const body = lastBody()
-			expect(body.model).toBe("some-unreleased-model")
-			// The defaults assume an adaptive-thinking model, matching current Claude.
-			expect(body.thinking).toEqual({ type: "adaptive" })
-			expect(body.output_config).toEqual({ effort: "high" })
-			expect(body).not.toHaveProperty("temperature")
+			const stream = opus48Handler.createMessage(systemPrompt, [
+				{
+					role: "user",
+					content: [{ type: "text" as const, text: "Hello" }],
+				},
+			])
+
+			await collectStream(stream)
+
+			const requestBody = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[0]
+			const requestOptions = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[1]
+			expect(requestBody?.temperature).toBeUndefined()
+			expect(requestOptions?.headers?.["anthropic-beta"]).toContain("prompt-caching-2024-07-31")
+			expect(requestOptions?.headers?.["anthropic-beta"]).not.toContain("context-1m-2025-08-07")
+		})
+
+		it("should use adaptive thinking for Claude Opus 4.8 when reasoning is enabled", async () => {
+			const opus48Handler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-opus-4-8",
+				enableReasoningEffort: true,
+			})
+
+			const stream = opus48Handler.createMessage(systemPrompt, [
+				{
+					role: "user",
+					content: [{ type: "text" as const, text: "Hello" }],
+				},
+			])
+
+			await collectStream(stream)
+
+			const requestBody = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[0]
+			expect(requestBody?.thinking).toEqual({ type: "adaptive" })
+			expect(requestBody?.max_tokens).toBe(16384)
+		})
+
+		it("should omit thinking for Claude Opus 4.8 when reasoning is disabled", async () => {
+			const opus48Handler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-opus-4-8",
+				enableReasoningEffort: false,
+			})
+
+			const stream = opus48Handler.createMessage(systemPrompt, [
+				{
+					role: "user",
+					content: [{ type: "text" as const, text: "Hello" }],
+				},
+			])
+
+			await collectStream(stream)
+
+			const requestBody = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[0]
+			expect(requestBody?.thinking).toBeUndefined()
+			expect(requestBody?.max_tokens).toBe(8192)
+		})
+
+		it("should preserve custom maxTokens for Claude Opus 4.8 when reasoning is enabled", async () => {
+			const opus48Handler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-opus-4-8",
+				enableReasoningEffort: true,
+				modelMaxTokens: 32768,
+			})
+
+			const stream = opus48Handler.createMessage(systemPrompt, [
+				{
+					role: "user",
+					content: [{ type: "text" as const, text: "Hello" }],
+				},
+			])
+
+			await collectStream(stream)
+
+			const requestBody = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[0]
+			expect(requestBody?.thinking).toEqual({ type: "adaptive" })
+			expect(requestBody?.max_tokens).toBe(32768)
+		})
+
+		it("should use adaptive thinking for Claude Fable 5 when reasoning is enabled", async () => {
+			const fableHandler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-fable-5",
+				enableReasoningEffort: true,
+				modelMaxTokens: 32768,
+			})
+
+			const stream = fableHandler.createMessage(systemPrompt, [
+				{
+					role: "user",
+					content: [{ type: "text" as const, text: "Hello" }],
+				},
+			])
+
+			await collectStream(stream)
+
+			const requestBody = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[0]
+			const requestOptions = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[1]
+			expect(requestBody?.thinking).toEqual({ type: "adaptive" })
+			expect(requestBody?.temperature).toBeUndefined()
+			expect(requestBody?.max_tokens).toBe(32768)
+			expect(requestOptions?.headers?.["anthropic-beta"]).toContain("prompt-caching-2024-07-31")
+		})
+
+		it("should use adaptive thinking for Claude Sonnet 5 when reasoning is enabled", async () => {
+			const sonnetHandler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-sonnet-5",
+				enableReasoningEffort: true,
+				modelMaxTokens: 32768,
+			})
+
+			const stream = sonnetHandler.createMessage(systemPrompt, [
+				{
+					role: "user",
+					content: [{ type: "text" as const, text: "Hello" }],
+				},
+			])
+
+			await collectStream(stream)
+
+			const requestBody = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[0]
+			const requestOptions = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[1]
+			expect(requestBody?.thinking).toEqual({ type: "adaptive" })
+			expect(requestBody?.temperature).toBeUndefined()
+			expect(requestBody?.max_tokens).toBe(32768)
+			expect(requestOptions?.headers?.["anthropic-beta"]).toContain("prompt-caching-2024-07-31")
+		})
+
+		it("should use adaptive thinking for Claude Opus 5 when reasoning is enabled", async () => {
+			const opusHandler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-opus-5",
+				enableReasoningEffort: true,
+				modelMaxTokens: 32768,
+			})
+
+			const stream = opusHandler.createMessage(systemPrompt, [
+				{
+					role: "user",
+					content: [{ type: "text" as const, text: "Hello" }],
+				},
+			])
+
+			await collectStream(stream)
+
+			const requestBody = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[0]
+			const requestOptions = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[1]
+			expect(requestBody?.thinking).toEqual({ type: "adaptive" })
+			expect(requestBody?.temperature).toBeUndefined()
+			expect(requestBody?.max_tokens).toBe(32768)
+			expect(requestOptions?.headers?.["anthropic-beta"]).toContain("prompt-caching-2024-07-31")
+		})
+
+		it("should send the custom model ID as-is and use adaptive thinking for a custom Sonnet-5-family model", async () => {
+			const customHandler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-sonnet-5-bf",
+				enableReasoningEffort: true,
+			})
+
+			const stream = customHandler.createMessage(systemPrompt, [
+				{
+					role: "user",
+					content: [{ type: "text" as const, text: "Hello" }],
+				},
+			])
+
+			await collectStream(stream)
+
+			const requestBody = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[0]
+			expect(requestBody?.model).toBe("claude-sonnet-5-bf")
+			expect(requestBody?.thinking).toEqual({ type: "adaptive" })
 		})
 	})
 
@@ -449,6 +587,90 @@ describe("AnthropicHandler", () => {
 			expect(model.info.supportsReasoningBudget).toBe(true)
 		})
 
+		it("should handle Claude Opus 4.7 model correctly", () => {
+			const handler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-opus-4-7",
+			})
+			const model = handler.getModel()
+			expect(model.id).toBe("claude-opus-4-7")
+			expect(model.info.maxTokens).toBe(128000)
+			expect(model.info.contextWindow).toBe(1000000)
+			expect(model.maxTokens).toBe(8192)
+			expect(model.info.supportsReasoningBinary).toBe(true)
+			expect(model.info.supportsReasoningBudget).toBe(true)
+			expect(model.info.supportsPromptCache).toBe(true)
+			expect(model.reasoningBudget).toBeUndefined()
+		})
+
+		it("should handle Claude Opus 4.8 model correctly", () => {
+			const handler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-opus-4-8",
+			})
+			const model = handler.getModel()
+			expect(model.id).toBe("claude-opus-4-8")
+			expect(model.info.maxTokens).toBe(128000)
+			expect(model.info.contextWindow).toBe(1000000)
+			expect(model.maxTokens).toBe(8192)
+			expect(model.info.supportsReasoningBinary).toBe(true)
+			expect(model.info.supportsReasoningBudget).toBe(true)
+			expect(model.info.supportsPromptCache).toBe(true)
+			expect(model.info.supportsTemperature).toBe(false)
+			expect(model.reasoningBudget).toBeUndefined()
+		})
+
+		it("should handle Claude Fable 5 model correctly", () => {
+			const handler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-fable-5",
+			})
+			const model = handler.getModel()
+			expect(model.id).toBe("claude-fable-5")
+			expect(model.info.maxTokens).toBe(128000)
+			expect(model.info.contextWindow).toBe(1000000)
+			expect(model.maxTokens).toBe(8192)
+			expect(model.info.supportsReasoningBinary).toBe(true)
+			expect(model.info.supportsReasoningBudget).toBe(true)
+			expect(model.info.supportsPromptCache).toBe(true)
+			expect(model.info.supportsTemperature).toBe(false)
+			expect(model.reasoningBudget).toBeUndefined()
+		})
+
+		it("should handle Claude Sonnet 5 model correctly", () => {
+			const handler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-sonnet-5",
+			})
+			const model = handler.getModel()
+			expect(model.id).toBe("claude-sonnet-5")
+			expect(model.info.maxTokens).toBe(128000)
+			expect(model.info.contextWindow).toBe(1000000)
+			expect(model.maxTokens).toBe(8192)
+			expect(model.info.supportsReasoningBinary).toBe(true)
+			expect(model.info.supportsReasoningBudget).toBe(true)
+			expect(model.info.supportsPromptCache).toBe(true)
+			expect(model.info.supportsTemperature).toBe(false)
+			expect(model.reasoningBudget).toBeUndefined()
+		})
+
+		it("should handle Claude Opus 5 model correctly", () => {
+			const handler = new AnthropicHandler({
+				apiKey: "test-api-key",
+				apiModelId: "claude-opus-5",
+			})
+			const model = handler.getModel()
+			expect(model.id).toBe("claude-opus-5")
+			expect(model.info.maxTokens).toBe(128000)
+			expect(model.info.contextWindow).toBe(1000000)
+			expect(model.maxTokens).toBe(8192)
+			expect(model.info.supportsReasoningBinary).toBe(true)
+			expect(model.info.supportsReasoningBudget).toBe(true)
+			expect(model.info.supportsPromptCache).toBe(true)
+			expect(model.info.supportsTemperature).toBe(false)
+			expect(model.reasoningBudget).toBeUndefined()
+		})
+
 		it("should enable 1M context for Claude 4.5 Sonnet when beta flag is set", () => {
 			const handler = new AnthropicHandler({
 				apiKey: "test-api-key",
@@ -473,69 +695,36 @@ describe("AnthropicHandler", () => {
 			expect(model.info.outputPrice).toBe(22.5)
 		})
 
-		it("should handle Claude Opus 5 correctly", () => {
-			const handler = new AnthropicHandler({ apiKey: "test-api-key", apiModelId: "claude-opus-5" })
-			const model = handler.getModel()
-			expect(model.id).toBe("claude-opus-5")
-			// Natively 1M - no beta flag, no long-context tier pricing.
-			expect(model.info.contextWindow).toBe(1_000_000)
-			expect(model.info.tiers).toBeUndefined()
-			expect(model.info.supportsReasoningBudget).toBeUndefined()
-			expect(model.info.supportsAdaptiveThinking).toBe(true)
-			expect(model.reasoning).toEqual({ type: "adaptive" })
-			expect(model.reasoningEffort).toBe("high")
-			expect(model.reasoningBudget).toBeUndefined()
-		})
-
-		it("does not apply the 1M context beta to natively 1M models", () => {
+		it("should honor a custom/unrecognized model ID instead of silently falling back to anthropicDefaultModelId", () => {
 			const handler = new AnthropicHandler({
 				apiKey: "test-api-key",
-				apiModelId: "claude-opus-5",
-				anthropicBeta1MContext: true,
+				apiModelId: "claude-sonnet-5-bf",
 			})
 			const model = handler.getModel()
-			expect(model.info.contextWindow).toBe(1_000_000)
-			expect(model.info.inputPrice).toBe(5.0)
-			expect(model.info.outputPrice).toBe(25.0)
+			expect(model.id).toBe("claude-sonnet-5-bf")
 		})
 
-		it("resolves the custom-model sentinel to the manually entered id", () => {
+		it("should guess capabilities for a custom/unrecognized model ID from known model-family substrings", () => {
 			const handler = new AnthropicHandler({
 				apiKey: "test-api-key",
-				apiModelId: "custom-model",
-				anthropicCustomModelId: "  some-unreleased-model  ",
+				apiModelId: "claude-sonnet-5-bf",
 			})
 			const model = handler.getModel()
-			expect(model.id).toBe("some-unreleased-model")
-			expect(model.info.contextWindow).toBe(200_000)
-			expect(model.info.maxTokens).toBe(64_000)
-			// Prices are 0 rather than fabricated, since the endpoint's rates are unknown.
-			expect(model.info.inputPrice).toBe(0)
-			expect(model.info.outputPrice).toBe(0)
+			expect(model.info.supportsReasoningBinary).toBe(true)
+			expect(model.info.maxTokens).toBe(128000)
+			expect(model.info.contextWindow).toBe(1000000)
 		})
 
-		it("applies custom model info overrides over the defaults", () => {
+		it("should fall back to anthropicDefaultModelId's info when a custom model ID matches no known family", () => {
 			const handler = new AnthropicHandler({
 				apiKey: "test-api-key",
-				apiModelId: "custom-model",
-				anthropicCustomModelId: "some-unreleased-model",
-				anthropicCustomModelInfo: {
-					maxTokens: 16_384,
-					contextWindow: 512_000,
-					supportsImages: false,
-					supportsPromptCache: false,
-				},
+				apiModelId: "totally-unknown-custom-model",
 			})
 			const model = handler.getModel()
-			expect(model.info.contextWindow).toBe(512_000)
-			expect(model.info.maxTokens).toBe(16_384)
-			expect(model.info.supportsImages).toBe(false)
-			expect(model.info.supportsPromptCache).toBe(false)
-		})
-
-		it("falls back to the default model when the sentinel has no id entered", () => {
-			const handler = new AnthropicHandler({ apiKey: "test-api-key", apiModelId: "custom-model" })
-			expect(handler.getModel().id).toBe(anthropicDefaultModelId)
+			expect(model.id).toBe("totally-unknown-custom-model")
+			expect(model.info.maxTokens).toBe(64000)
+			expect(model.info.contextWindow).toBe(200000)
+			expect(model.info.supportsReasoningBinary).toBeUndefined()
 		})
 	})
 
@@ -574,11 +763,7 @@ describe("AnthropicHandler", () => {
 			]
 
 			const stream = handler.createMessage(systemPrompt, messagesWithReasoning)
-			const chunks: any[] = []
-
-			for await (const chunk of stream) {
-				chunks.push(chunk)
-			}
+			const chunks: any[] = await collectStream(stream)
 
 			// Verify the API was called with filtered messages (no reasoning blocks)
 			const calledMessages = mockCreate.mock.calls[mockCreate.mock.calls.length - 1][0].messages
@@ -621,11 +806,7 @@ describe("AnthropicHandler", () => {
 			]
 
 			const stream = handler.createMessage(systemPrompt, messagesWithOnlyReasoning)
-			const chunks: any[] = []
-
-			for await (const chunk of stream) {
-				chunks.push(chunk)
-			}
+			const chunks: any[] = await collectStream(stream)
 
 			// Verify empty message was filtered out
 			const calledMessages = mockCreate.mock.calls[mockCreate.mock.calls.length - 1][0].messages
@@ -667,9 +848,7 @@ describe("AnthropicHandler", () => {
 			})
 
 			// Consume the stream to trigger the API call
-			for await (const _chunk of stream) {
-				// Just consume
-			}
+			await collectStream(stream)
 
 			expect(mockCreate).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -701,9 +880,7 @@ describe("AnthropicHandler", () => {
 			})
 
 			// Consume the stream to trigger the API call
-			for await (const _chunk of stream) {
-				// Just consume
-			}
+			await collectStream(stream)
 
 			// Tool calling is request-driven: if tools are provided, we should include them.
 			expect(mockCreate).toHaveBeenCalledWith(
@@ -725,9 +902,7 @@ describe("AnthropicHandler", () => {
 			})
 
 			// Consume the stream to trigger the API call
-			for await (const _chunk of stream) {
-				// Just consume
-			}
+			await collectStream(stream)
 
 			// Tools are now always present (minimum 6 from ALWAYS_AVAILABLE_TOOLS)
 			expect(mockCreate).toHaveBeenCalledWith(
@@ -748,9 +923,7 @@ describe("AnthropicHandler", () => {
 			})
 
 			// Consume the stream to trigger the API call
-			for await (const _chunk of stream) {
-				// Just consume
-			}
+			await collectStream(stream)
 
 			expect(mockCreate).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -769,9 +942,7 @@ describe("AnthropicHandler", () => {
 			})
 
 			// Consume the stream to trigger the API call
-			for await (const _chunk of stream) {
-				// Just consume
-			}
+			await collectStream(stream)
 
 			expect(mockCreate).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -790,9 +961,7 @@ describe("AnthropicHandler", () => {
 			})
 
 			// Consume the stream to trigger the API call
-			for await (const _chunk of stream) {
-				// Just consume
-			}
+			await collectStream(stream)
 
 			// Tools are now always present (minimum 6 from ALWAYS_AVAILABLE_TOOLS)
 			// When tool_choice is 'none', the converter returns undefined for tool_choice
@@ -815,9 +984,7 @@ describe("AnthropicHandler", () => {
 			})
 
 			// Consume the stream to trigger the API call
-			for await (const _chunk of stream) {
-				// Just consume
-			}
+			await collectStream(stream)
 
 			expect(mockCreate).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -837,9 +1004,7 @@ describe("AnthropicHandler", () => {
 			})
 
 			// Consume the stream to trigger the API call
-			for await (const _chunk of stream) {
-				// Just consume
-			}
+			await collectStream(stream)
 
 			expect(mockCreate).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -850,9 +1015,9 @@ describe("AnthropicHandler", () => {
 		})
 
 		it("should handle tool_use blocks in stream and emit tool_call_partial", async () => {
-			mockCreate.mockImplementationOnce(async () => ({
-				async *[Symbol.asyncIterator]() {
-					yield {
+			mockCreate.mockImplementationOnce(async () =>
+				asyncStreamFrom([
+					{
 						type: "message_start",
 						message: {
 							usage: {
@@ -860,8 +1025,8 @@ describe("AnthropicHandler", () => {
 								output_tokens: 50,
 							},
 						},
-					}
-					yield {
+					},
+					{
 						type: "content_block_start",
 						index: 0,
 						content_block: {
@@ -869,9 +1034,9 @@ describe("AnthropicHandler", () => {
 							id: "toolu_123",
 							name: "get_weather",
 						},
-					}
-				},
-			}))
+					},
+				]),
+			)
 
 			// Handler uses native protocol by default
 			const stream = handler.createMessage(systemPrompt, messages, {
@@ -879,10 +1044,7 @@ describe("AnthropicHandler", () => {
 				tools: mockTools,
 			})
 
-			const chunks: any[] = []
-			for await (const chunk of stream) {
-				chunks.push(chunk)
-			}
+			const chunks: any[] = await collectStream(stream)
 
 			// Find the tool_call_partial chunk
 			const toolCallChunk = chunks.find((chunk) => chunk.type === "tool_call_partial")
@@ -897,9 +1059,9 @@ describe("AnthropicHandler", () => {
 		})
 
 		it("should handle input_json_delta in stream and emit tool_call_partial arguments", async () => {
-			mockCreate.mockImplementationOnce(async () => ({
-				async *[Symbol.asyncIterator]() {
-					yield {
+			mockCreate.mockImplementationOnce(async () =>
+				asyncStreamFrom([
+					{
 						type: "message_start",
 						message: {
 							usage: {
@@ -907,8 +1069,8 @@ describe("AnthropicHandler", () => {
 								output_tokens: 50,
 							},
 						},
-					}
-					yield {
+					},
+					{
 						type: "content_block_start",
 						index: 0,
 						content_block: {
@@ -916,29 +1078,29 @@ describe("AnthropicHandler", () => {
 							id: "toolu_123",
 							name: "get_weather",
 						},
-					}
-					yield {
+					},
+					{
 						type: "content_block_delta",
 						index: 0,
 						delta: {
 							type: "input_json_delta",
 							partial_json: '{"location":',
 						},
-					}
-					yield {
+					},
+					{
 						type: "content_block_delta",
 						index: 0,
 						delta: {
 							type: "input_json_delta",
 							partial_json: '"London"}',
 						},
-					}
-					yield {
+					},
+					{
 						type: "content_block_stop",
 						index: 0,
-					}
-				},
-			}))
+					},
+				]),
+			)
 
 			// Handler uses native protocol by default
 			const stream = handler.createMessage(systemPrompt, messages, {
@@ -946,10 +1108,7 @@ describe("AnthropicHandler", () => {
 				tools: mockTools,
 			})
 
-			const chunks: any[] = []
-			for await (const chunk of stream) {
-				chunks.push(chunk)
-			}
+			const chunks: any[] = await collectStream(stream)
 
 			// Find the tool_call_partial chunks
 			const toolCallChunks = chunks.filter((chunk) => chunk.type === "tool_call_partial")

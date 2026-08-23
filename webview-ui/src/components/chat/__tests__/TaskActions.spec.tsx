@@ -26,10 +26,6 @@ vi.mock("@/utils/clipboard", () => ({
 	useCopyToClipboard: vi.fn(),
 }))
 
-const mockPostMessage = vi.mocked(vscode.postMessage)
-const mockUseExtensionState = vi.mocked(useExtensionState)
-const mockUseCopyToClipboard = vi.mocked(useCopyToClipboard)
-
 vi.mock("react-i18next", () => ({
 	useTranslation: () => ({
 		t: (key: string) => {
@@ -40,6 +36,7 @@ vi.mock("react-i18next", () => ({
 				"chat:task.openUiHistory": "Open UI History",
 				"history:copyPrompt": "Copy",
 			}
+
 			return translations[key] || key
 		},
 	}),
@@ -52,6 +49,10 @@ vi.mock("react-i18next", () => ({
 vi.mock("pretty-bytes", () => ({
 	default: (bytes: number) => `${bytes} B`,
 }))
+
+const mockPostMessage = vi.mocked(vscode.postMessage)
+const mockUseExtensionState = vi.mocked(useExtensionState)
+const mockUseCopyToClipboard = vi.mocked(useCopyToClipboard)
 
 describe("TaskActions", () => {
 	const mockItem: HistoryItem = {
@@ -67,14 +68,16 @@ describe("TaskActions", () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks()
-		mockUseExtensionState.mockReturnValue({ debug: false } as any)
+		mockUseExtensionState.mockReturnValue({
+			debug: false,
+		} as any)
 		mockUseCopyToClipboard.mockReturnValue({
 			copyWithFeedback: vi.fn(),
 			showCopyFeedback: false,
 		})
 	})
 
-	it("does not render a share button", () => {
+	it("does not render share button", () => {
 		render(<TaskActions item={mockItem} buttonsDisabled={false} />)
 
 		expect(screen.queryByTestId("share-button")).not.toBeInTheDocument()
@@ -103,32 +106,93 @@ describe("TaskActions", () => {
 	})
 
 	it("does not render delete button when item has no size", () => {
-		const itemWithoutSize = { ...mockItem, size: 0 }
-		render(<TaskActions item={itemWithoutSize} buttonsDisabled={false} />)
+		render(<TaskActions item={{ ...mockItem, size: 0 }} buttonsDisabled={false} />)
 
 		expect(screen.queryByLabelText("Delete Task (Shift + Click to skip confirmation)")).not.toBeInTheDocument()
 	})
 
-	it("copies the task prompt", () => {
-		const copyWithFeedback = vi.fn()
+	it("shows check icon when showCopyFeedback is true", () => {
+		const { rerender } = render(<TaskActions item={mockItem} buttonsDisabled={false} />)
+
+		const copyButton = screen.getByLabelText("Copy")
+		expect(copyButton.querySelector("svg.lucide-copy")).toBeInTheDocument()
+		expect(copyButton.querySelector("svg.lucide-check")).not.toBeInTheDocument()
+
 		mockUseCopyToClipboard.mockReturnValue({
-			copyWithFeedback,
-			showCopyFeedback: false,
+			copyWithFeedback: vi.fn(),
+			showCopyFeedback: true,
 		})
 
-		render(<TaskActions item={mockItem} buttonsDisabled={false} />)
+		rerender(<TaskActions item={mockItem} buttonsDisabled={false} />)
 
-		fireEvent.click(screen.getByLabelText("Copy"))
-
-		expect(copyWithFeedback).toHaveBeenCalledWith("Test task", expect.anything())
+		expect(copyButton.querySelector("svg.lucide-check")).toBeInTheDocument()
+		expect(copyButton.querySelector("svg.lucide-copy")).not.toBeInTheDocument()
 	})
 
-	it("renders debug history buttons when debug is enabled", () => {
-		mockUseExtensionState.mockReturnValue({ debug: true } as any)
+	it("export and copy buttons remain enabled while delete respects buttonsDisabled", () => {
+		const { rerender } = render(<TaskActions item={mockItem} buttonsDisabled={false} />)
 
-		render(<TaskActions item={mockItem} buttonsDisabled={false} />)
+		let exportButton = screen.getByLabelText("Export task history")
+		let copyButton = screen.getByLabelText("Copy")
+		let deleteButton = screen.getByLabelText("Delete Task (Shift + Click to skip confirmation)")
 
-		expect(screen.getByLabelText("Open API History")).toBeInTheDocument()
-		expect(screen.getByLabelText("Open UI History")).toBeInTheDocument()
+		expect(exportButton).not.toBeDisabled()
+		expect(copyButton).not.toBeDisabled()
+		expect(deleteButton).not.toBeDisabled()
+
+		rerender(<TaskActions item={mockItem} buttonsDisabled={true} />)
+
+		exportButton = screen.getByLabelText("Export task history")
+		copyButton = screen.getByLabelText("Copy")
+		deleteButton = screen.getByLabelText("Delete Task (Shift + Click to skip confirmation)")
+
+		expect(exportButton).not.toBeDisabled()
+		expect(copyButton).not.toBeDisabled()
+		expect(deleteButton).toBeDisabled()
+	})
+
+	describe("debug buttons", () => {
+		it("does not render debug buttons when debug is false", () => {
+			render(<TaskActions item={mockItem} buttonsDisabled={false} />)
+
+			expect(screen.queryByLabelText("Open API History")).not.toBeInTheDocument()
+			expect(screen.queryByLabelText("Open UI History")).not.toBeInTheDocument()
+		})
+
+		it("renders debug buttons when debug is true and item has id", () => {
+			mockUseExtensionState.mockReturnValue({ debug: true } as any)
+
+			render(<TaskActions item={mockItem} buttonsDisabled={false} />)
+
+			expect(screen.getByLabelText("Open API History")).toBeInTheDocument()
+			expect(screen.getByLabelText("Open UI History")).toBeInTheDocument()
+		})
+
+		it("does not render debug buttons when debug is true but item has no id", () => {
+			mockUseExtensionState.mockReturnValue({ debug: true } as any)
+
+			render(<TaskActions item={undefined} buttonsDisabled={false} />)
+
+			expect(screen.queryByLabelText("Open API History")).not.toBeInTheDocument()
+			expect(screen.queryByLabelText("Open UI History")).not.toBeInTheDocument()
+		})
+
+		it("sends openDebugApiHistory message when API history button is clicked", () => {
+			mockUseExtensionState.mockReturnValue({ debug: true } as any)
+
+			render(<TaskActions item={mockItem} buttonsDisabled={false} />)
+			fireEvent.click(screen.getByLabelText("Open API History"))
+
+			expect(mockPostMessage).toHaveBeenCalledWith({ type: "openDebugApiHistory" })
+		})
+
+		it("sends openDebugUiHistory message when UI history button is clicked", () => {
+			mockUseExtensionState.mockReturnValue({ debug: true } as any)
+
+			render(<TaskActions item={mockItem} buttonsDisabled={false} />)
+			fireEvent.click(screen.getByLabelText("Open UI History"))
+
+			expect(mockPostMessage).toHaveBeenCalledWith({ type: "openDebugUiHistory" })
+		})
 	})
 })

@@ -6,6 +6,8 @@ import { OpenAICompatibleEmbedder } from "../embedders/openai-compatible"
 import { GeminiEmbedder } from "../embedders/gemini"
 import { QdrantVectorStore } from "../vector-store/qdrant-client"
 
+import { clearAllMocks } from "../../../test-utils/reset"
+
 // Mock the embedders and vector store
 vitest.mock("../embedders/openai")
 vitest.mock("../embedders/ollama")
@@ -19,6 +21,15 @@ vitest.mock("../../../shared/embeddingModels", () => ({
 	getModelDimension: vitest.fn(),
 }))
 
+// Mock TelemetryService
+vitest.mock("@roo-code/telemetry", () => ({
+	TelemetryService: {
+		instance: {
+			captureEvent: vitest.fn(),
+		},
+	},
+}))
+
 const MockedOpenAiEmbedder = OpenAiEmbedder as MockedClass<typeof OpenAiEmbedder>
 const MockedCodeIndexOllamaEmbedder = CodeIndexOllamaEmbedder as MockedClass<typeof CodeIndexOllamaEmbedder>
 const MockedOpenAICompatibleEmbedder = OpenAICompatibleEmbedder as MockedClass<typeof OpenAICompatibleEmbedder>
@@ -27,6 +38,7 @@ const MockedQdrantVectorStore = QdrantVectorStore as MockedClass<typeof QdrantVe
 
 // Import the mocked functions
 import { getDefaultModelId, getModelDimension } from "../../../shared/embeddingModels"
+import { providerIdentifiers } from "@roo-code/types/provider-identifiers"
 const mockGetDefaultModelId = getDefaultModelId as MockedFunction<typeof getDefaultModelId>
 const mockGetModelDimension = getModelDimension as MockedFunction<typeof getModelDimension>
 
@@ -36,7 +48,7 @@ describe("CodeIndexServiceFactory", () => {
 	let mockCacheManager: any
 
 	beforeEach(() => {
-		vitest.clearAllMocks()
+		clearAllMocks()
 
 		mockConfigManager = {
 			getConfig: vitest.fn(),
@@ -52,7 +64,7 @@ describe("CodeIndexServiceFactory", () => {
 			// Arrange
 			const testModelId = "text-embedding-3-large"
 			const testConfig = {
-				embedderProvider: "openai",
+				embedderProvider: providerIdentifiers.openai,
 				modelId: testModelId,
 				openAiOptions: {
 					openAiNativeApiKey: "test-api-key",
@@ -74,7 +86,7 @@ describe("CodeIndexServiceFactory", () => {
 			// Arrange
 			const testModelId = "nomic-embed-text:latest"
 			const testConfig = {
-				embedderProvider: "ollama",
+				embedderProvider: providerIdentifiers.ollama,
 				modelId: testModelId,
 				ollamaOptions: {
 					ollamaBaseUrl: "http://localhost:11434",
@@ -95,7 +107,7 @@ describe("CodeIndexServiceFactory", () => {
 		it("should handle undefined model ID for OpenAI embedder", () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "openai",
+				embedderProvider: providerIdentifiers.openai,
 				modelId: undefined,
 				openAiOptions: {
 					openAiNativeApiKey: "test-api-key",
@@ -116,7 +128,7 @@ describe("CodeIndexServiceFactory", () => {
 		it("should handle undefined model ID for Ollama embedder", () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "ollama",
+				embedderProvider: providerIdentifiers.ollama,
 				modelId: undefined,
 				ollamaOptions: {
 					ollamaBaseUrl: "http://localhost:11434",
@@ -137,7 +149,7 @@ describe("CodeIndexServiceFactory", () => {
 		it("should throw error when OpenAI API key is missing", () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "openai",
+				embedderProvider: providerIdentifiers.openai,
 				modelId: "text-embedding-3-large",
 				openAiOptions: {
 					openAiNativeApiKey: undefined,
@@ -152,7 +164,7 @@ describe("CodeIndexServiceFactory", () => {
 		it("should throw error when Ollama base URL is missing", () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "ollama",
+				embedderProvider: providerIdentifiers.ollama,
 				modelId: "nomic-embed-text:latest",
 				ollamaOptions: {
 					ollamaBaseUrl: undefined,
@@ -259,7 +271,7 @@ describe("CodeIndexServiceFactory", () => {
 		it("should create GeminiEmbedder with default model when no modelId specified", () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "gemini",
+				embedderProvider: providerIdentifiers.gemini,
 				geminiOptions: {
 					apiKey: "test-gemini-api-key",
 				},
@@ -276,7 +288,7 @@ describe("CodeIndexServiceFactory", () => {
 		it("should create GeminiEmbedder with specified modelId", () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "gemini",
+				embedderProvider: providerIdentifiers.gemini,
 				modelId: "gemini-embedding-001",
 				geminiOptions: {
 					apiKey: "test-gemini-api-key",
@@ -295,7 +307,7 @@ describe("CodeIndexServiceFactory", () => {
 			// Arrange - service-factory passes the config modelId directly;
 			// GeminiEmbedder handles the migration internally
 			const testConfig = {
-				embedderProvider: "gemini",
+				embedderProvider: providerIdentifiers.gemini,
 				modelId: "text-embedding-004",
 				geminiOptions: {
 					apiKey: "test-gemini-api-key",
@@ -313,7 +325,7 @@ describe("CodeIndexServiceFactory", () => {
 		it("should throw error when Gemini API key is missing", () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "gemini",
+				embedderProvider: providerIdentifiers.gemini,
 				geminiOptions: {
 					apiKey: undefined,
 				},
@@ -327,7 +339,7 @@ describe("CodeIndexServiceFactory", () => {
 		it("should throw error when Gemini options are missing", () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "gemini",
+				embedderProvider: providerIdentifiers.gemini,
 				geminiOptions: undefined,
 			}
 			mockConfigManager.getConfig.mockReturnValue(testConfig as any)
@@ -347,11 +359,22 @@ describe("CodeIndexServiceFactory", () => {
 			// Act & Assert
 			expect(() => factory.createEmbedder()).toThrow("serviceFactory.invalidEmbedderType")
 		})
+
+		it("should throw when provider is semble (semble handles its own embedding)", () => {
+			const testConfig = {
+				embedderProvider: "semble",
+			}
+			mockConfigManager.getConfig.mockReturnValue(testConfig as any)
+
+			expect(() => factory.createEmbedder()).toThrow(
+				"Semble provider handles its own embedding. Do not call createEmbedder() for semble",
+			)
+		})
 	})
 
 	describe("createVectorStore", () => {
 		beforeEach(() => {
-			vitest.clearAllMocks()
+			clearAllMocks()
 			mockGetDefaultModelId.mockReturnValue("default-model")
 		})
 
@@ -359,7 +382,7 @@ describe("CodeIndexServiceFactory", () => {
 			// Arrange
 			const testModelId = "text-embedding-3-large"
 			const testConfig = {
-				embedderProvider: "openai",
+				embedderProvider: providerIdentifiers.openai,
 				modelId: testModelId,
 				qdrantUrl: "http://localhost:6333",
 				qdrantApiKey: "test-key",
@@ -384,7 +407,7 @@ describe("CodeIndexServiceFactory", () => {
 			// Arrange
 			const testModelId = "nomic-embed-text:latest"
 			const testConfig = {
-				embedderProvider: "ollama",
+				embedderProvider: providerIdentifiers.ollama,
 				modelId: testModelId,
 				qdrantUrl: "http://localhost:6333",
 				qdrantApiKey: "test-key",
@@ -570,7 +593,7 @@ describe("CodeIndexServiceFactory", () => {
 		it("should use model-specific dimension for Gemini provider", () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "gemini",
+				embedderProvider: providerIdentifiers.gemini,
 				modelId: "gemini-embedding-001",
 				qdrantUrl: "http://localhost:6333",
 				qdrantApiKey: "test-key",
@@ -594,7 +617,7 @@ describe("CodeIndexServiceFactory", () => {
 		it("should use default model dimension for Gemini when modelId not specified", () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "gemini",
+				embedderProvider: providerIdentifiers.gemini,
 				qdrantUrl: "http://localhost:6333",
 				qdrantApiKey: "test-key",
 			}
@@ -619,7 +642,7 @@ describe("CodeIndexServiceFactory", () => {
 		it("should use default model when config.modelId is undefined", () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "openai",
+				embedderProvider: providerIdentifiers.openai,
 				modelId: undefined,
 				qdrantUrl: "http://localhost:6333",
 				qdrantApiKey: "test-key",
@@ -643,7 +666,7 @@ describe("CodeIndexServiceFactory", () => {
 		it("should throw error when vector dimension cannot be determined", () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "openai",
+				embedderProvider: providerIdentifiers.openai,
 				modelId: "unknown-model",
 				qdrantUrl: "http://localhost:6333",
 				qdrantApiKey: "test-key",
@@ -658,7 +681,7 @@ describe("CodeIndexServiceFactory", () => {
 		it("should throw error when Qdrant URL is missing", () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "openai",
+				embedderProvider: providerIdentifiers.openai,
 				modelId: "text-embedding-3-small",
 				qdrantUrl: undefined,
 				qdrantApiKey: "test-key",
@@ -668,6 +691,17 @@ describe("CodeIndexServiceFactory", () => {
 
 			// Act & Assert
 			expect(() => factory.createVectorStore()).toThrow("serviceFactory.qdrantUrlMissing")
+		})
+
+		it("should throw when provider is semble (semble handles its own vector storage)", () => {
+			const testConfig = {
+				embedderProvider: "semble",
+			}
+			mockConfigManager.getConfig.mockReturnValue(testConfig as any)
+
+			expect(() => factory.createVectorStore()).toThrow(
+				"Semble provider handles its own vector storage. Do not call createVectorStore() for semble",
+			)
 		})
 	})
 
@@ -683,14 +717,16 @@ describe("CodeIndexServiceFactory", () => {
 		it("should validate OpenAI embedder successfully", async () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "openai",
+				embedderProvider: providerIdentifiers.openai,
 				modelId: "text-embedding-3-small",
 				openAiOptions: {
 					openAiNativeApiKey: "test-api-key",
 				},
 			}
 			mockConfigManager.getConfig.mockReturnValue(testConfig as any)
-			MockedOpenAiEmbedder.mockImplementation(() => mockEmbedderInstance)
+			MockedOpenAiEmbedder.mockImplementation(function () {
+				return mockEmbedderInstance
+			})
 			mockEmbedderInstance.validateConfiguration.mockResolvedValue({ valid: true })
 
 			// Act
@@ -705,14 +741,16 @@ describe("CodeIndexServiceFactory", () => {
 		it("should return validation error from OpenAI embedder", async () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "openai",
+				embedderProvider: providerIdentifiers.openai,
 				modelId: "text-embedding-3-small",
 				openAiOptions: {
 					openAiNativeApiKey: "invalid-key",
 				},
 			}
 			mockConfigManager.getConfig.mockReturnValue(testConfig as any)
-			MockedOpenAiEmbedder.mockImplementation(() => mockEmbedderInstance)
+			MockedOpenAiEmbedder.mockImplementation(function () {
+				return mockEmbedderInstance
+			})
 			mockEmbedderInstance.validateConfiguration.mockResolvedValue({
 				valid: false,
 				error: "embeddings:validation.authenticationFailed",
@@ -732,14 +770,16 @@ describe("CodeIndexServiceFactory", () => {
 		it("should validate Ollama embedder successfully", async () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "ollama",
+				embedderProvider: providerIdentifiers.ollama,
 				modelId: "nomic-embed-text",
 				ollamaOptions: {
 					ollamaBaseUrl: "http://localhost:11434",
 				},
 			}
 			mockConfigManager.getConfig.mockReturnValue(testConfig as any)
-			MockedCodeIndexOllamaEmbedder.mockImplementation(() => mockEmbedderInstance)
+			MockedCodeIndexOllamaEmbedder.mockImplementation(function () {
+				return mockEmbedderInstance
+			})
 			mockEmbedderInstance.validateConfiguration.mockResolvedValue({ valid: true })
 
 			// Act
@@ -762,7 +802,9 @@ describe("CodeIndexServiceFactory", () => {
 				},
 			}
 			mockConfigManager.getConfig.mockReturnValue(testConfig as any)
-			MockedOpenAICompatibleEmbedder.mockImplementation(() => mockEmbedderInstance)
+			MockedOpenAICompatibleEmbedder.mockImplementation(function () {
+				return mockEmbedderInstance
+			})
 			mockEmbedderInstance.validateConfiguration.mockResolvedValue({ valid: true })
 
 			// Act
@@ -777,13 +819,15 @@ describe("CodeIndexServiceFactory", () => {
 		it("should validate Gemini embedder successfully", async () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "gemini",
+				embedderProvider: providerIdentifiers.gemini,
 				geminiOptions: {
 					apiKey: "test-gemini-api-key",
 				},
 			}
 			mockConfigManager.getConfig.mockReturnValue(testConfig as any)
-			MockedGeminiEmbedder.mockImplementation(() => mockEmbedderInstance)
+			MockedGeminiEmbedder.mockImplementation(function () {
+				return mockEmbedderInstance
+			})
 			mockEmbedderInstance.validateConfiguration.mockResolvedValue({ valid: true })
 
 			// Act
@@ -798,14 +842,16 @@ describe("CodeIndexServiceFactory", () => {
 		it("should handle validation exceptions", async () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "openai",
+				embedderProvider: providerIdentifiers.openai,
 				modelId: "text-embedding-3-small",
 				openAiOptions: {
 					openAiNativeApiKey: "test-api-key",
 				},
 			}
 			mockConfigManager.getConfig.mockReturnValue(testConfig as any)
-			MockedOpenAiEmbedder.mockImplementation(() => mockEmbedderInstance)
+			MockedOpenAiEmbedder.mockImplementation(function () {
+				return mockEmbedderInstance
+			})
 			const networkError = new Error("Network error")
 			mockEmbedderInstance.validateConfiguration.mockRejectedValue(networkError)
 
@@ -824,7 +870,7 @@ describe("CodeIndexServiceFactory", () => {
 		it("should return error for invalid embedder configuration", async () => {
 			// Arrange
 			const testConfig = {
-				embedderProvider: "openai",
+				embedderProvider: providerIdentifiers.openai,
 				modelId: "text-embedding-3-small",
 				openAiOptions: {
 					openAiNativeApiKey: undefined, // Missing API key

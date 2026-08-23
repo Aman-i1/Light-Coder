@@ -4,11 +4,32 @@ import * as os from "os"
 import * as path from "path"
 import * as vscode from "vscode"
 
-import type { GlobalState, ProviderSettings } from "@roo-code/types"
+import type { ClineMessage, GlobalState, ProviderSettings } from "@roo-code/types"
+import { TelemetryService } from "@roo-code/telemetry"
+import type { Anthropic } from "@anthropic-ai/sdk"
 
 import { Task } from "../Task"
 import { ClineProvider } from "../../webview/ClineProvider"
 import { ContextProxy } from "../../config/ContextProxy"
+import { providerIdentifiers } from "@roo-code/types/provider-identifiers"
+
+type TaskPersistenceAccess = {
+	resumeTaskFromHistory: () => Promise<void>
+	saveClineMessages: () => Promise<boolean>
+	initiateTaskLoop: (userContent: Anthropic.Messages.ContentBlockParam[]) => Promise<void>
+}
+
+function getTaskPersistenceAccess(task: Task): TaskPersistenceAccess {
+	return task as unknown as TaskPersistenceAccess
+}
+
+function createDeferred<T>() {
+	let resolve!: (value: T) => void
+	const promise = new Promise<T>((resolvePromise) => {
+		resolve = resolvePromise
+	})
+	return { promise, resolve }
+}
 
 // ─── Hoisted mocks ───────────────────────────────────────────────────────────
 
@@ -72,24 +93,30 @@ vi.mock("p-wait-for", () => ({
 	default: mockPWaitFor,
 }))
 
-vi.mock("../../task-persistence", () => ({
-	saveApiMessages: mockSaveApiMessages,
-	saveTaskMessages: mockSaveTaskMessages,
-	readApiMessages: mockReadApiMessages,
-	readTaskMessages: mockReadTaskMessages,
-	taskMetadata: mockTaskMetadata,
-	TaskHistoryStore: vi.fn().mockImplementation(() => ({
-		initialize: vi.fn().mockResolvedValue(undefined),
-		dispose: vi.fn(),
-		get: vi.fn(),
-		getAll: vi.fn().mockReturnValue([]),
-		upsert: vi.fn().mockResolvedValue([]),
-		delete: vi.fn().mockResolvedValue(undefined),
-		deleteMany: vi.fn().mockResolvedValue(undefined),
-		reconcile: vi.fn().mockResolvedValue(undefined),
-		initialized: Promise.resolve(),
-	})),
-}))
+vi.mock("../../task-persistence", async (importOriginal) => {
+	const mod = await importOriginal<typeof import("../../task-persistence")>()
+	return {
+		...mod,
+		saveApiMessages: mockSaveApiMessages,
+		saveTaskMessages: mockSaveTaskMessages,
+		readApiMessages: mockReadApiMessages,
+		readTaskMessages: mockReadTaskMessages,
+		taskMetadata: mockTaskMetadata,
+		TaskHistoryStore: vi.fn().mockImplementation(function () {
+			return {
+				initialize: vi.fn().mockResolvedValue(undefined),
+				dispose: vi.fn(),
+				get: vi.fn(),
+				getAll: vi.fn().mockReturnValue([]),
+				upsert: vi.fn().mockResolvedValue([]),
+				delete: vi.fn().mockResolvedValue(undefined),
+				deleteMany: vi.fn().mockResolvedValue(undefined),
+				reconcile: vi.fn().mockResolvedValue(undefined),
+				initialized: Promise.resolve(),
+			}
+		}),
+	}
+})
 
 vi.mock("vscode", () => {
 	const mockDisposable = { dispose: vi.fn() }
@@ -139,7 +166,9 @@ vi.mock("vscode", () => {
 			uriScheme: "vscode",
 			language: "en",
 		},
-		EventEmitter: vi.fn().mockImplementation(() => mockEventEmitter),
+		EventEmitter: vi.fn().mockImplementation(function () {
+			return mockEventEmitter
+		}),
 		Disposable: {
 			from: vi.fn(),
 		},
@@ -202,6 +231,10 @@ describe("Task persistence", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
 
+		if (!TelemetryService.hasInstance()) {
+			TelemetryService.createInstance([])
+		}
+
 		const storageUri = { fsPath: path.join(os.tmpdir(), "test-storage") }
 
 		mockExtensionContext = {
@@ -242,7 +275,7 @@ describe("Task persistence", () => {
 		) as ClineProvider & Record<string, any>
 
 		mockApiConfig = {
-			apiProvider: "anthropic",
+			apiProvider: providerIdentifiers.anthropic,
 			apiModelId: "claude-3-5-sonnet-20241022",
 			apiKey: "test-api-key",
 		}
@@ -251,6 +284,7 @@ describe("Task persistence", () => {
 		mockProvider.postStateToWebview = vi.fn().mockResolvedValue(undefined)
 		mockProvider.postStateToWebviewWithoutTaskHistory = vi.fn().mockResolvedValue(undefined)
 		mockProvider.updateTaskHistory = vi.fn().mockResolvedValue(undefined)
+		mockProvider.log = vi.fn()
 	})
 
 	// ── saveApiConversationHistory (via retrySaveApiConversationHistory) ──
@@ -408,6 +442,281 @@ describe("Task persistence", () => {
 			expect(callArgs.messages).not.toBe(task.clineMessages)
 			// But the content should be the same
 			expect(callArgs.messages).toEqual(task.clineMessages)
+		})
+
+		it("preserves an existing lifecycle status during metadata saves", async () => {
+			mockSaveTaskMessages.mockResolvedValueOnce(undefined)
+			mockTaskMetadata.mockResolvedValueOnce({
+				historyItem: {
+					id: "task-with-advanced-status",
+					ts: Date.now(),
+					task: "test",
+					status: "interrupted",
+					tokensIn: 10,
+				},
+				tokenUsage: {
+					totalTokensIn: 10,
+					totalTokensOut: 0,
+					totalCacheWrites: 0,
+					totalCacheReads: 0,
+					totalCost: 0,
+					contextTokens: 0,
+				},
+			})
+
+			const updateTaskHistory = vi.fn().mockResolvedValue([])
+			const taskHistoryStore = {
+				get: vi.fn().mockReturnValue({ id: "task-with-advanced-status", status: "completed" }),
+			}
+			const provider = { ...mockProvider, updateTaskHistory, taskHistoryStore }
+			const task = new Task({
+				provider: provider as any,
+				apiConfiguration: mockApiConfig,
+				taskId: "task-with-advanced-status",
+				task: "test task",
+				startTask: false,
+				initialStatus: "interrupted",
+			})
+
+			await (task as Record<string, any>).saveClineMessages()
+
+			expect(updateTaskHistory).toHaveBeenCalledWith(
+				expect.objectContaining({
+					id: "task-with-advanced-status",
+					status: "completed",
+					tokensIn: 10,
+				}),
+			)
+		})
+	})
+
+	// ── abortTask history hydration guard ─────────────────────────────────
+
+	describe("abortTask", () => {
+		it("skips persistence when a history task aborts before messages load", async () => {
+			const messagesDeferred = createDeferred<ClineMessage[]>()
+			mockReadTaskMessages.mockReturnValueOnce(messagesDeferred.promise)
+
+			const task = new Task({
+				provider: mockProvider,
+				apiConfiguration: mockApiConfig,
+				historyItem: {
+					id: "history-task",
+					number: 1,
+					ts: Date.now(),
+					task: "Original task title",
+					tokensIn: 10,
+					tokensOut: 5,
+					totalCost: 0.001,
+				},
+				startTask: false,
+			})
+
+			const resumePromise = task.run().catch(() => {})
+
+			await task.abortTask()
+
+			expect(mockSaveTaskMessages).not.toHaveBeenCalled()
+			expect(mockProvider.updateTaskHistory).not.toHaveBeenCalled()
+
+			messagesDeferred.resolve([])
+			await resumePromise
+		})
+
+		it("persists a history task when messages load before abort", async () => {
+			const messages = [
+				{
+					ts: Date.now(),
+					type: "say" as const,
+					say: "text" as const,
+					text: "Loaded task message",
+				},
+			] satisfies ClineMessage[]
+			const messagesDeferred = createDeferred<typeof messages>()
+			mockReadTaskMessages.mockReturnValueOnce(messagesDeferred.promise).mockResolvedValue(messages)
+
+			const task = new Task({
+				provider: mockProvider,
+				apiConfiguration: mockApiConfig,
+				historyItem: {
+					id: "history-task",
+					number: 1,
+					ts: Date.now(),
+					task: "Original task title",
+					tokensIn: 10,
+					tokensOut: 5,
+					totalCost: 0.001,
+				},
+				startTask: false,
+			})
+			vi.spyOn(task, "ask").mockResolvedValue({ response: "noButtonClicked" })
+
+			mockReadApiMessages.mockResolvedValue([
+				{
+					role: "user",
+					content: [{ type: "text", text: "Original task" }],
+				},
+			])
+
+			const resumePromise = getTaskPersistenceAccess(task).resumeTaskFromHistory()
+			messagesDeferred.resolve(messages)
+			await resumePromise
+
+			const saveCallsBeforeAbort = mockSaveTaskMessages.mock.calls.length
+			expect(saveCallsBeforeAbort).toBeGreaterThan(0)
+			expect(mockProvider.updateTaskHistory).toHaveBeenCalled()
+
+			await task.abortTask()
+			expect(mockSaveTaskMessages.mock.calls.length).toBeGreaterThan(saveCallsBeforeAbort)
+		})
+
+		it("persists an empty non-history task when aborted", async () => {
+			const task = new Task({
+				provider: mockProvider,
+				apiConfiguration: mockApiConfig,
+				task: "New task",
+				startTask: false,
+			})
+			const saveClineMessagesSpy = vi.spyOn(getTaskPersistenceAccess(task), "saveClineMessages")
+
+			await task.abortTask()
+
+			expect(saveClineMessagesSpy).toHaveBeenCalledTimes(1)
+			expect(mockSaveTaskMessages).toHaveBeenCalledTimes(1)
+		})
+	})
+
+	// ── resumeTaskFromHistory - interrupted tool calls must be recorded as errors ──
+
+	describe("resumeTaskFromHistory interrupted tool calls", () => {
+		const interruptedToolResultContent = "Task was interrupted before this tool call could be completed."
+
+		it("marks synthetic tool_results from an interrupted assistant turn as errors", async () => {
+			const task = new Task({
+				provider: mockProvider,
+				apiConfiguration: mockApiConfig,
+				historyItem: {
+					id: "interrupted-subtask",
+					number: 1,
+					ts: Date.now(),
+					task: "Interrupted subtask",
+					tokensIn: 10,
+					tokensOut: 5,
+					totalCost: 0.001,
+				},
+				startTask: false,
+				initialStatus: "interrupted",
+			})
+			// Stop the resume flow right before the agentic loop so the test only
+			// exercises history reconstruction; the loop would make a real API call.
+			const initiateTaskLoopSpy = vi
+				.spyOn(getTaskPersistenceAccess(task), "initiateTaskLoop")
+				.mockResolvedValue(undefined)
+			vi.spyOn(task, "ask").mockResolvedValue({ response: "noButtonClicked" })
+
+			// The persisted history ends with an assistant turn whose tool calls
+			// (attempt_completion) were never answered because the task was
+			// interrupted. See: https://github.com/Zoo-Code-Org/Zoo-Code/issues/1283
+			mockReadApiMessages.mockResolvedValue([
+				{
+					role: "assistant",
+					content: [
+						{ type: "text", text: "Wrapping up" },
+						{
+							type: "tool_use",
+							id: "toolu_interrupted_1",
+							name: "attempt_completion",
+							input: { result: "done" },
+						},
+					],
+				},
+			])
+
+			await getTaskPersistenceAccess(task).resumeTaskFromHistory()
+
+			expect(initiateTaskLoopSpy).toHaveBeenCalledTimes(1)
+			const newUserContent = initiateTaskLoopSpy.mock.calls[0][0]
+			const toolResults = newUserContent.filter((block) => block.type === "tool_result")
+			// The synthetic tool_result must be recorded as an error so the history
+			// cannot be misread as a successful completion of the interrupted call.
+			expect(toolResults).toEqual([
+				{
+					type: "tool_result",
+					tool_use_id: "toolu_interrupted_1",
+					content: interruptedToolResultContent,
+					is_error: true,
+				},
+			])
+		})
+
+		it("marks missing tool_results for an interrupted trailing user turn as errors", async () => {
+			const task = new Task({
+				provider: mockProvider,
+				apiConfiguration: mockApiConfig,
+				historyItem: {
+					id: "interrupted-subtask-2",
+					number: 2,
+					ts: Date.now(),
+					task: "Interrupted subtask 2",
+					tokensIn: 10,
+					tokensOut: 5,
+					totalCost: 0.001,
+				},
+				startTask: false,
+				initialStatus: "interrupted",
+			})
+			const initiateTaskLoopSpy = vi
+				.spyOn(getTaskPersistenceAccess(task), "initiateTaskLoop")
+				.mockResolvedValue(undefined)
+			vi.spyOn(task, "ask").mockResolvedValue({ response: "noButtonClicked" })
+
+			// The persisted history ends with a user turn that only answered the
+			// first of two parallel tool calls.
+			mockReadApiMessages.mockResolvedValue([
+				{
+					role: "assistant",
+					content: [
+						{
+							type: "tool_use",
+							id: "toolu_int_a",
+							name: "execute_command",
+							input: { command: "ls" },
+						},
+						{ type: "tool_use", id: "toolu_int_b", name: "read_file", input: { path: "a.txt" } },
+					],
+				},
+				{
+					role: "user",
+					content: [
+						{
+							type: "tool_result",
+							tool_use_id: "toolu_int_a",
+							content: "partial result",
+						},
+					],
+				},
+			])
+
+			await getTaskPersistenceAccess(task).resumeTaskFromHistory()
+
+			expect(initiateTaskLoopSpy).toHaveBeenCalledTimes(1)
+			const newUserContent = initiateTaskLoopSpy.mock.calls[0][0]
+			const toolResults = newUserContent.filter((block) => block.type === "tool_result")
+			// The pre-existing result is preserved untouched; the synthesized one
+			// for the unanswered tool call is marked as an error.
+			expect(toolResults).toEqual([
+				{
+					type: "tool_result",
+					tool_use_id: "toolu_int_a",
+					content: "partial result",
+				},
+				{
+					type: "tool_result",
+					tool_use_id: "toolu_int_b",
+					content: interruptedToolResultContent,
+					is_error: true,
+				},
+			])
 		})
 	})
 

@@ -1,5 +1,4 @@
-import fs from "fs/promises"
-import path from "path"
+import * as fs from "fs/promises"
 
 import type { Mock } from "vitest"
 import type { ExtensionContext, Uri } from "vscode"
@@ -8,34 +7,27 @@ import type { ClineProvider } from "../../../core/webview/ClineProvider"
 
 import type { McpHub as McpHubType, McpConnection, ConnectedMcpConnection, DisconnectedMcpConnection } from "../McpHub"
 import { ServerConfigSchema, McpHub } from "../McpHub"
+import { OAUTH_FLOW_TIMEOUT_MS } from "../constants"
+import { t } from "../../../i18n"
 
-// Mock fs/promises before importing anything that uses it
-vi.mock("fs/promises", () => ({
-	default: {
-		access: vi.fn().mockResolvedValue(undefined),
-		writeFile: vi.fn().mockResolvedValue(undefined),
-		readFile: vi.fn().mockResolvedValue("{}"),
-		unlink: vi.fn().mockResolvedValue(undefined),
-		rename: vi.fn().mockResolvedValue(undefined),
-		lstat: vi.fn().mockImplementation(() =>
-			Promise.resolve({
-				isDirectory: () => true,
-			}),
-		),
-		mkdir: vi.fn().mockResolvedValue(undefined),
-	},
-	access: vi.fn().mockResolvedValue(undefined),
-	writeFile: vi.fn().mockResolvedValue(undefined),
-	readFile: vi.fn().mockResolvedValue("{}"),
-	unlink: vi.fn().mockResolvedValue(undefined),
-	rename: vi.fn().mockResolvedValue(undefined),
-	lstat: vi.fn().mockImplementation(() =>
-		Promise.resolve({
-			isDirectory: () => true,
-		}),
-	),
-	mkdir: vi.fn().mockResolvedValue(undefined),
-}))
+type McpHubPrivate = {
+	watchMcpSettingsFile: () => Promise<void>
+}
+
+// Mock fs/promises before importing anything that uses it.
+// Named exports and the default export must share the same vi.fn() instances so that
+// `import * as fs` (used by McpHub.ts) and `import fs` (default) both see the same mocks.
+vi.mock("fs/promises", () => {
+	const access = vi.fn().mockResolvedValue(undefined)
+	const writeFile = vi.fn().mockResolvedValue(undefined)
+	const readFile = vi.fn().mockResolvedValue("{}")
+	const unlink = vi.fn().mockResolvedValue(undefined)
+	const rename = vi.fn().mockResolvedValue(undefined)
+	const lstat = vi.fn().mockImplementation(() => Promise.resolve({ isDirectory: () => true }))
+	const mkdir = vi.fn().mockResolvedValue(undefined)
+	const shared = { access, writeFile, readFile, unlink, rename, lstat, mkdir }
+	return { default: shared, ...shared }
+})
 
 // Import safeWriteJson to use in mocks
 import { safeWriteJson } from "../../../utils/safeWriteJson"
@@ -49,6 +41,8 @@ vi.mock("../../../utils/safeWriteJson", () => ({
 		return fs.writeFile(filePath, JSON.stringify(data), "utf8")
 	}),
 }))
+
+vi.mock("delay", () => ({ default: vi.fn().mockResolvedValue(undefined) }))
 
 vi.mock("vscode", () => ({
 	workspace: {
@@ -69,12 +63,27 @@ vi.mock("vscode", () => ({
 		createTextEditorDecorationType: vi.fn().mockReturnValue({
 			dispose: vi.fn(),
 		}),
+		withProgress: vi.fn().mockImplementation((_options: any, task: any) => {
+			const progress = { report: vi.fn() }
+			const tokenListeners: Array<() => void> = []
+			const cancellationToken = {
+				isCancellationRequested: false,
+				onCancellationRequested: vi.fn((cb: () => void) => {
+					tokenListeners.push(cb)
+					return { dispose: vi.fn() }
+				}),
+				_fire: () => tokenListeners.forEach((cb) => cb()),
+			}
+			return task(progress, cancellationToken)
+		}),
+	},
+	ProgressLocation: {
+		Notification: 15,
 	},
 	Disposable: {
 		from: vi.fn(),
 	},
 }))
-vi.mock("fs/promises")
 vi.mock("../../../core/webview/ClineProvider")
 
 // Mock the MCP SDK modules
@@ -105,7 +114,7 @@ describe("McpHub", () => {
 	const originalConsoleError = console.error
 	const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform")
 
-	beforeEach(() => {
+	beforeEach(async () => {
 		vi.clearAllMocks()
 
 		// Mock console.error to suppress error messages during tests
@@ -175,6 +184,7 @@ describe("McpHub", () => {
 		)
 
 		mcpHub = new McpHub(mockProvider as ClineProvider)
+		await mcpHub.waitUntilReady()
 	})
 
 	afterEach(() => {
@@ -184,6 +194,22 @@ describe("McpHub", () => {
 		if (originalPlatform) {
 			Object.defineProperty(process, "platform", originalPlatform)
 		}
+	})
+
+	it("should log settings watcher startup failures", async () => {
+		const watcherError = new Error("watcher startup failed")
+		const watchSpy = vi
+			.spyOn(McpHub.prototype as unknown as McpHubPrivate, "watchMcpSettingsFile")
+			.mockRejectedValueOnce(watcherError)
+		vi.mocked(console.error).mockClear()
+
+		const failingHub = new McpHub(mockProvider as ClineProvider)
+		await failingHub.waitUntilReady()
+		await Promise.resolve()
+
+		expect(console.error).toHaveBeenCalledWith("[McpHub] Failed to watch MCP settings file:", watcherError)
+		await failingHub.dispose()
+		watchSpy.mockRestore()
 	})
 
 	describe("Discriminated union type handling", () => {
@@ -202,7 +228,9 @@ describe("McpHub", () => {
 				onclose: null,
 			}
 
-			StdioClientTransport.mockImplementation(() => mockTransport)
+			StdioClientTransport.mockImplementation(function () {
+				return mockTransport
+			})
 
 			// Mock Client
 			const clientModule = await import("@modelcontextprotocol/sdk/client/index.js")
@@ -215,9 +243,12 @@ describe("McpHub", () => {
 				request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
 			}
 
-			Client.mockImplementation(() => mockClient)
+			Client.mockImplementation(function () {
+				return mockClient
+			})
 
-			// Mock the config file read
+			// Mock the config file read BEFORE creating McpHub to avoid racing
+			// the constructor's initializeGlobalMcpServers()
 			vi.mocked(fs.readFile).mockResolvedValue(
 				JSON.stringify({
 					mcpServers: {
@@ -229,9 +260,9 @@ describe("McpHub", () => {
 				}),
 			)
 
-			// Create McpHub and let it initialize
+			// Create McpHub and wait for constructor init to complete
 			const mcpHub = new McpHub(mockProvider as ClineProvider)
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Find the connection
 			const connection = mcpHub.connections.find((conn) => conn.server.name === "union-test-server")
@@ -248,7 +279,8 @@ describe("McpHub", () => {
 		})
 
 		it("should create disconnected connections for disabled servers", async () => {
-			// Mock the config file read with a disabled server
+			// Mock the config file read BEFORE creating McpHub to avoid racing
+			// the constructor's initializeGlobalMcpServers()
 			vi.mocked(fs.readFile).mockResolvedValue(
 				JSON.stringify({
 					mcpServers: {
@@ -261,9 +293,9 @@ describe("McpHub", () => {
 				}),
 			)
 
-			// Create McpHub and let it initialize
+			// Create McpHub and wait for constructor init to complete
 			const mcpHub = new McpHub(mockProvider as ClineProvider)
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Find the connection
 			const connection = mcpHub.connections.find((conn) => conn.server.name === "disabled-union-server")
@@ -288,11 +320,9 @@ describe("McpHub", () => {
 				}),
 			)
 
-			// Create a mock McpHub instance
+			// Create McpHub and wait for constructor init to complete
 			const mcpHub = new McpHub(mockProvider as ClineProvider)
-
-			// Wait for initialization
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Clear any connections that might have been created
 			mcpHub.connections = []
@@ -370,7 +400,9 @@ describe("McpHub", () => {
 				onclose: null,
 			}
 
-			StdioClientTransport.mockImplementation(() => mockTransport)
+			StdioClientTransport.mockImplementation(function () {
+				return mockTransport
+			})
 
 			// Mock Client
 			const clientModule = await import("@modelcontextprotocol/sdk/client/index.js")
@@ -383,7 +415,9 @@ describe("McpHub", () => {
 				request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
 			}
 
-			Client.mockImplementation(() => mockClient)
+			Client.mockImplementation(function () {
+				return mockClient
+			})
 
 			// Create server with watchPaths
 			vi.mocked(fs.readFile).mockResolvedValue(
@@ -399,7 +433,7 @@ describe("McpHub", () => {
 			)
 
 			const mcpHub = new McpHub(mockProvider as ClineProvider)
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Verify watcher was created
 			expect(chokidar.watch).toHaveBeenCalledWith(["/path/to/watch"], expect.any(Object))
@@ -443,7 +477,9 @@ describe("McpHub", () => {
 				onclose: null,
 			}
 
-			StdioClientTransport.mockImplementation(() => mockTransport)
+			StdioClientTransport.mockImplementation(function () {
+				return mockTransport
+			})
 
 			// Mock Client
 			const clientModule = await import("@modelcontextprotocol/sdk/client/index.js")
@@ -456,7 +492,9 @@ describe("McpHub", () => {
 				request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
 			}
 
-			Client.mockImplementation(() => mockClient)
+			Client.mockImplementation(function () {
+				return mockClient
+			})
 
 			// Create server with multiple watchPaths
 			vi.mocked(fs.readFile).mockResolvedValue(
@@ -472,7 +510,7 @@ describe("McpHub", () => {
 			)
 
 			const mcpHub = new McpHub(mockProvider as ClineProvider)
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Verify watchers were created
 			expect(chokidar.watch).toHaveBeenCalled()
@@ -506,7 +544,7 @@ describe("McpHub", () => {
 			vi.mocked(chokidar.watch).mockClear()
 
 			const mcpHub = new McpHub(mockProvider as ClineProvider)
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Verify no watcher was created for disabled server
 			expect(chokidar.watch).not.toHaveBeenCalled()
@@ -530,7 +568,7 @@ describe("McpHub", () => {
 			)
 
 			const mcpHub = new McpHub(mockProvider as ClineProvider)
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Find the connection
 			const connection = mcpHub.connections.find((conn) => conn.server.name === "mcp-disabled-server")
@@ -556,7 +594,7 @@ describe("McpHub", () => {
 			)
 
 			const mcpHub = new McpHub(mockProvider as ClineProvider)
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Find the connection
 			const connection = mcpHub.connections.find((conn) => conn.server.name === "server-disabled-server")
@@ -583,7 +621,7 @@ describe("McpHub", () => {
 			)
 
 			const mcpHub = new McpHub(mockProvider as ClineProvider)
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Find the connection
 			const connection = mcpHub.connections.find((conn) => conn.server.name === "both-reasons-server")
@@ -614,7 +652,7 @@ describe("McpHub", () => {
 			const mcpHub = new McpHub(mockProvider as ClineProvider)
 
 			// Wait for initialization
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// The server should be created as a disconnected connection with null client/transport
 			const connection = mcpHub.connections.find((conn) => conn.server.name === "null-safety-server")
@@ -653,7 +691,9 @@ describe("McpHub", () => {
 				onclose: null,
 			}
 
-			StdioClientTransport.mockImplementation(() => mockTransport)
+			StdioClientTransport.mockImplementation(function () {
+				return mockTransport
+			})
 
 			// Mock Client
 			const clientModule = await import("@modelcontextprotocol/sdk/client/index.js")
@@ -666,7 +706,9 @@ describe("McpHub", () => {
 				request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
 			}
 
-			Client.mockImplementation(() => mockClient)
+			Client.mockImplementation(function () {
+				return mockClient
+			})
 
 			vi.mocked(fs.readFile).mockResolvedValue(
 				JSON.stringify({
@@ -680,7 +722,7 @@ describe("McpHub", () => {
 			)
 
 			const mcpHub = new McpHub(mockProvider as ClineProvider)
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Get the connection
 			const connection = mcpHub.connections.find((conn) => conn.server.name === "type-check-server")
@@ -698,7 +740,7 @@ describe("McpHub", () => {
 
 		it("should handle missing connections safely", async () => {
 			const mcpHub = new McpHub(mockProvider as ClineProvider)
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Try operations on non-existent server
 			await expect(mcpHub.callTool("non-existent-server", "test-tool", {})).rejects.toThrow(
@@ -725,7 +767,9 @@ describe("McpHub", () => {
 				onclose: null,
 			}
 
-			StdioClientTransport.mockImplementation(() => mockTransport)
+			StdioClientTransport.mockImplementation(function () {
+				return mockTransport
+			})
 
 			// Mock Client
 			const clientModule = await import("@modelcontextprotocol/sdk/client/index.js")
@@ -738,7 +782,9 @@ describe("McpHub", () => {
 				request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
 			}
 
-			Client.mockImplementation(() => mockClient)
+			Client.mockImplementation(function () {
+				return mockClient
+			})
 
 			vi.mocked(fs.readFile).mockResolvedValue(
 				JSON.stringify({
@@ -752,7 +798,7 @@ describe("McpHub", () => {
 			)
 
 			const mcpHub = new McpHub(mockProvider as ClineProvider)
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Delete the connection
 			await mcpHub.deleteConnection("delete-safety-server")
@@ -1375,7 +1421,7 @@ describe("McpHub", () => {
 			const mcpHub = new McpHub(mockProvider as ClineProvider)
 
 			// Wait for initialization
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// The server should be created as a disconnected connection
 			const connection = mcpHub.connections.find((conn) => conn.server.name === "disabled-server")
@@ -1406,7 +1452,7 @@ describe("McpHub", () => {
 			const mcpHub = new McpHub(mockProvider as ClineProvider)
 
 			// Wait for initialization
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// The server should be created as a disconnected connection
 			const connection = mcpHub.connections.find((conn) => conn.server.name === "disabled-server")
@@ -1756,7 +1802,9 @@ describe("McpHub", () => {
 				onclose: null,
 			}
 
-			StdioClientTransport.mockImplementation(() => mockTransport)
+			StdioClientTransport.mockImplementation(function () {
+				return mockTransport
+			})
 
 			// Mock Client
 			const clientModule = await import("@modelcontextprotocol/sdk/client/index.js")
@@ -1769,7 +1817,9 @@ describe("McpHub", () => {
 				request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
 			}
 
-			Client.mockImplementation(() => mockClient)
+			Client.mockImplementation(function () {
+				return mockClient
+			})
 
 			// Start with MCP enabled
 			mockProvider.getState = vi.fn().mockResolvedValue({ mcpEnabled: true })
@@ -1788,7 +1838,7 @@ describe("McpHub", () => {
 
 			// Create McpHub and let it initialize with MCP enabled
 			const mcpHub = new McpHub(mockProvider as ClineProvider)
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Verify server is connected
 			const connectedServer = mcpHub.connections.find((conn) => conn.server.name === "toggle-test-server")
@@ -1846,7 +1896,7 @@ describe("McpHub", () => {
 			const mcpHub = new McpHub(disabledMockProvider as unknown as ClineProvider)
 
 			// Wait for initialization
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Find the disabled-test-server
 			const disabledServer = mcpHub.connections.find((conn) => conn.server.name === "disabled-test-server")
@@ -1876,18 +1926,22 @@ describe("McpHub", () => {
 				onclose: null,
 			}
 
-			StdioClientTransport.mockImplementation(() => mockTransport)
+			StdioClientTransport.mockImplementation(function () {
+				return mockTransport
+			})
 
 			// Mock Client
 			const clientModule = await import("@modelcontextprotocol/sdk/client/index.js")
 			const Client = clientModule.Client as ReturnType<typeof vi.fn>
 
-			Client.mockImplementation(() => ({
-				connect: vi.fn().mockResolvedValue(undefined),
-				close: vi.fn().mockResolvedValue(undefined),
-				getInstructions: vi.fn().mockReturnValue("test instructions"),
-				request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
-			}))
+			Client.mockImplementation(function () {
+				return {
+					connect: vi.fn().mockResolvedValue(undefined),
+					close: vi.fn().mockResolvedValue(undefined),
+					getInstructions: vi.fn().mockReturnValue("test instructions"),
+					request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
+				}
+			})
 
 			// Mock provider with mcpEnabled: true
 			const enabledMockProvider = {
@@ -1914,7 +1968,7 @@ describe("McpHub", () => {
 			const mcpHub = new McpHub(enabledMockProvider as unknown as ClineProvider)
 
 			// Wait for initialization
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Find the enabled-test-server
 			const enabledServer = mcpHub.connections.find((conn) => conn.server.name === "enabled-test-server")
@@ -1953,7 +2007,7 @@ describe("McpHub", () => {
 
 			// Create McpHub with disabled MCP
 			const mcpHub = new McpHub(disabledMockProvider as unknown as ClineProvider)
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Clear previous calls
 			vi.clearAllMocks()
@@ -2000,7 +2054,7 @@ describe("McpHub", () => {
 
 			// Create McpHub with disabled MCP
 			const mcpHub = new McpHub(disabledMockProvider as unknown as ClineProvider)
-			await new Promise((resolve) => setTimeout(resolve, 100))
+			await mcpHub.waitUntilReady()
 
 			// Set isConnecting to false to ensure it's properly reset
 			mcpHub.isConnecting = false
@@ -2055,7 +2109,7 @@ describe("McpHub", () => {
 				onclose: null,
 			}
 
-			StdioClientTransport.mockImplementation((config: any) => {
+			StdioClientTransport.mockImplementation(function (config: any) {
 				// Verify that cmd.exe wrapping is applied
 				expect(config.command).toBe("cmd.exe")
 				expect(config.args).toEqual([
@@ -2069,15 +2123,14 @@ describe("McpHub", () => {
 			})
 
 			// Mock Client
-			Client.mockImplementation(() => ({
-				connect: vi.fn().mockResolvedValue(undefined),
-				close: vi.fn().mockResolvedValue(undefined),
-				getInstructions: vi.fn().mockReturnValue("test instructions"),
-				request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
-			}))
-
-			// Create a new McpHub instance
-			const mcpHub = new McpHub(mockProvider as ClineProvider)
+			Client.mockImplementation(function () {
+				return {
+					connect: vi.fn().mockResolvedValue(undefined),
+					close: vi.fn().mockResolvedValue(undefined),
+					getInstructions: vi.fn().mockReturnValue("test instructions"),
+					request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
+				}
+			})
 
 			// Mock the config file read
 			vi.mocked(fs.readFile).mockResolvedValue(
@@ -2091,8 +2144,11 @@ describe("McpHub", () => {
 				}),
 			)
 
-			// Initialize servers (this will trigger connectToServer)
-			await mcpHub["initializeGlobalMcpServers"]()
+			// Create a new McpHub instance
+			const mcpHub = new McpHub(mockProvider as ClineProvider)
+
+			// Wait for initialization
+			await mcpHub.waitUntilReady()
 
 			// Verify StdioClientTransport was called with wrapped command
 			expect(StdioClientTransport).toHaveBeenCalledWith(
@@ -2123,7 +2179,7 @@ describe("McpHub", () => {
 				onclose: null,
 			}
 
-			StdioClientTransport.mockImplementation((config: any) => {
+			StdioClientTransport.mockImplementation(function (config: any) {
 				// Verify that no cmd.exe wrapping is applied
 				expect(config.command).toBe("npx")
 				expect(config.args).toEqual(["-y", "@modelcontextprotocol/server-filesystem", "/test/path"])
@@ -2131,15 +2187,14 @@ describe("McpHub", () => {
 			})
 
 			// Mock Client
-			Client.mockImplementation(() => ({
-				connect: vi.fn().mockResolvedValue(undefined),
-				close: vi.fn().mockResolvedValue(undefined),
-				getInstructions: vi.fn().mockReturnValue("test instructions"),
-				request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
-			}))
-
-			// Create a new McpHub instance
-			const mcpHub = new McpHub(mockProvider as ClineProvider)
+			Client.mockImplementation(function () {
+				return {
+					connect: vi.fn().mockResolvedValue(undefined),
+					close: vi.fn().mockResolvedValue(undefined),
+					getInstructions: vi.fn().mockReturnValue("test instructions"),
+					request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
+				}
+			})
 
 			// Mock the config file read
 			vi.mocked(fs.readFile).mockResolvedValue(
@@ -2153,8 +2208,11 @@ describe("McpHub", () => {
 				}),
 			)
 
-			// Initialize servers (this will trigger connectToServer)
-			await mcpHub["initializeGlobalMcpServers"]()
+			// Create a new McpHub instance
+			const mcpHub = new McpHub(mockProvider as ClineProvider)
+
+			// Wait for initialization
+			await mcpHub.waitUntilReady()
 
 			// Verify StdioClientTransport was called without wrapping
 			expect(StdioClientTransport).toHaveBeenCalledWith(
@@ -2185,7 +2243,7 @@ describe("McpHub", () => {
 				onclose: null,
 			}
 
-			StdioClientTransport.mockImplementation((config: any) => {
+			StdioClientTransport.mockImplementation(function (config: any) {
 				// Verify that cmd.exe is not double-wrapped
 				expect(config.command).toBe("cmd.exe")
 				expect(config.args).toEqual(["/c", "echo", "test"])
@@ -2193,15 +2251,14 @@ describe("McpHub", () => {
 			})
 
 			// Mock Client
-			Client.mockImplementation(() => ({
-				connect: vi.fn().mockResolvedValue(undefined),
-				close: vi.fn().mockResolvedValue(undefined),
-				getInstructions: vi.fn().mockReturnValue("test instructions"),
-				request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
-			}))
-
-			// Create a new McpHub instance
-			const mcpHub = new McpHub(mockProvider as ClineProvider)
+			Client.mockImplementation(function () {
+				return {
+					connect: vi.fn().mockResolvedValue(undefined),
+					close: vi.fn().mockResolvedValue(undefined),
+					getInstructions: vi.fn().mockReturnValue("test instructions"),
+					request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
+				}
+			})
 
 			// Mock the config file read with cmd.exe already as command
 			vi.mocked(fs.readFile).mockResolvedValue(
@@ -2215,8 +2272,11 @@ describe("McpHub", () => {
 				}),
 			)
 
-			// Initialize servers (this will trigger connectToServer)
-			await mcpHub["initializeGlobalMcpServers"]()
+			// Create a new McpHub instance
+			const mcpHub = new McpHub(mockProvider as ClineProvider)
+
+			// Wait for initialization
+			await mcpHub.waitUntilReady()
 
 			// Verify StdioClientTransport was called without double-wrapping
 			expect(StdioClientTransport).toHaveBeenCalledWith(
@@ -2248,7 +2308,7 @@ describe("McpHub", () => {
 			}
 
 			let callCount = 0
-			StdioClientTransport.mockImplementation((config: any) => {
+			StdioClientTransport.mockImplementation(function (config: any) {
 				callCount++
 				// First call would fail with ENOENT if not wrapped
 				// Second call should be wrapped with cmd.exe
@@ -2262,15 +2322,14 @@ describe("McpHub", () => {
 			})
 
 			// Mock Client
-			Client.mockImplementation(() => ({
-				connect: vi.fn().mockResolvedValue(undefined),
-				close: vi.fn().mockResolvedValue(undefined),
-				getInstructions: vi.fn().mockReturnValue("test instructions"),
-				request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
-			}))
-
-			// Create a new McpHub instance
-			const mcpHub = new McpHub(mockProvider as ClineProvider)
+			Client.mockImplementation(function () {
+				return {
+					connect: vi.fn().mockResolvedValue(undefined),
+					close: vi.fn().mockResolvedValue(undefined),
+					getInstructions: vi.fn().mockReturnValue("test instructions"),
+					request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
+				}
+			})
 
 			// Mock the config file read - simulating fnm/nvm-windows scenario
 			vi.mocked(fs.readFile).mockResolvedValue(
@@ -2290,8 +2349,11 @@ describe("McpHub", () => {
 				}),
 			)
 
-			// Initialize servers (this will trigger connectToServer)
-			await mcpHub["initializeGlobalMcpServers"]()
+			// Create a new McpHub instance
+			const mcpHub = new McpHub(mockProvider as ClineProvider)
+
+			// Wait for initialization
+			await mcpHub.waitUntilReady()
 
 			// Verify that the command was wrapped with cmd.exe
 			expect(StdioClientTransport).toHaveBeenCalledWith(
@@ -2327,7 +2389,7 @@ describe("McpHub", () => {
 				onclose: null,
 			}
 
-			StdioClientTransport.mockImplementation((config: any) => {
+			StdioClientTransport.mockImplementation(function (config: any) {
 				// Verify that CMD (uppercase) is not double-wrapped
 				expect(config.command).toBe("CMD")
 				expect(config.args).toEqual(["/c", "echo", "test"])
@@ -2335,15 +2397,14 @@ describe("McpHub", () => {
 			})
 
 			// Mock Client
-			Client.mockImplementation(() => ({
-				connect: vi.fn().mockResolvedValue(undefined),
-				close: vi.fn().mockResolvedValue(undefined),
-				getInstructions: vi.fn().mockReturnValue("test instructions"),
-				request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
-			}))
-
-			// Create a new McpHub instance
-			const mcpHub = new McpHub(mockProvider as ClineProvider)
+			Client.mockImplementation(function () {
+				return {
+					connect: vi.fn().mockResolvedValue(undefined),
+					close: vi.fn().mockResolvedValue(undefined),
+					getInstructions: vi.fn().mockReturnValue("test instructions"),
+					request: vi.fn().mockResolvedValue({ tools: [], resources: [], resourceTemplates: [] }),
+				}
+			})
 
 			// Mock the config file read with CMD (uppercase) as command
 			vi.mocked(fs.readFile).mockResolvedValue(
@@ -2357,8 +2418,11 @@ describe("McpHub", () => {
 				}),
 			)
 
-			// Initialize servers (this will trigger connectToServer)
-			await mcpHub["initializeGlobalMcpServers"]()
+			// Create a new McpHub instance
+			const mcpHub = new McpHub(mockProvider as ClineProvider)
+
+			// Wait for initialization
+			await mcpHub.waitUntilReady()
 
 			// Verify StdioClientTransport was called without double-wrapping
 			expect(StdioClientTransport).toHaveBeenCalledWith(
@@ -2368,28 +2432,547 @@ describe("McpHub", () => {
 				}),
 			)
 		})
+	})
 
-		it("should use dedicated isolated directory when cwd is omitted (F-5)", async () => {
-			const mcpHub = new McpHub(mockProvider as ClineProvider)
+	describe("_initiateOAuthFlow with persistent notification", () => {
+		const serverName = "oauth-server"
+		const serverUrl = "https://example.com/mcp"
+		const source = "global" as const
+		const config = { url: serverUrl }
 
-			vi.mocked(fs.readFile).mockResolvedValue(
-				JSON.stringify({
-					mcpServers: {
-						"isolated-server": {
-							command: "node",
-							args: ["server.js"],
-						},
-					},
-				}),
+		let mockAuthProvider: any
+		let mockTransport: any
+		let mockConnection: any
+		let mockSecretStorage: any
+		let vsc: any
+
+		beforeEach(async () => {
+			vi.clearAllMocks()
+			vsc = await import("vscode")
+
+			mockAuthProvider = {
+				openBrowser: vi.fn().mockResolvedValue(undefined),
+				waitForAuthCode: vi.fn().mockResolvedValue("auth-code-123"),
+				exchangeCodeForTokens: vi.fn().mockResolvedValue(undefined),
+				close: vi.fn().mockResolvedValue(undefined),
+			}
+
+			mockTransport = {}
+
+			mockConnection = {
+				server: {
+					status: "connecting",
+					config: JSON.stringify(config),
+					name: serverName,
+				},
+			}
+
+			mockSecretStorage = {
+				getOAuthData: vi.fn().mockResolvedValue(null),
+				onDidChange: vi.fn().mockImplementation(() => vi.fn()),
+			}
+			;(mcpHub as any).secretStorage = mockSecretStorage
+
+			vi.spyOn(mcpHub as any, "deleteConnection").mockResolvedValue(undefined)
+			vi.spyOn(mcpHub as any, "connectToServer").mockResolvedValue(undefined)
+			vi.spyOn(mcpHub as any, "notifyWebviewOfServerChanges").mockResolvedValue(undefined)
+			vi.spyOn(mcpHub as any, "findConnection").mockReturnValue(mockConnection)
+			vi.spyOn(mcpHub as any, "validateServerConfig").mockReturnValue(config)
+			vi.spyOn(mcpHub as any, "appendErrorMessage").mockReturnValue(undefined)
+		})
+
+		afterEach(() => {
+			vi.useRealTimers()
+		})
+
+		it("should use withProgress for persistent notification", async () => {
+			vsc.window.showInformationMessage.mockResolvedValueOnce(t("mcp:oauth.flow.authenticateButton") as any)
+			vi.spyOn(mcpHub as any, "_completeOAuthFlow").mockResolvedValue(undefined)
+
+			await (mcpHub as any)._initiateOAuthFlow(
+				serverName,
+				source,
+				config,
+				mockAuthProvider,
+				mockTransport,
+				mockConnection,
 			)
 
-			await mcpHub["initializeGlobalMcpServers"]()
-
-			expect(StdioClientTransport).toHaveBeenCalledWith(
+			expect(vsc.window.withProgress).toHaveBeenCalledWith(
 				expect.objectContaining({
-					cwd: path.join("/mock/settings/path", "isolated-server"),
+					location: vsc.ProgressLocation.Notification,
+					cancellable: true,
 				}),
+				expect.any(Function),
 			)
+		})
+
+		it("should update progress bar hint when toast is dismissed without clicking Authenticate", async () => {
+			let capturedProgress: any
+			vsc.window.withProgress.mockImplementationOnce((_options: any, task: any) => {
+				capturedProgress = { report: vi.fn() }
+				const cancellationToken = {
+					isCancellationRequested: false,
+					onCancellationRequested: vi.fn(() => ({ dispose: vi.fn() })),
+					_fire: vi.fn(),
+				}
+				return task(capturedProgress, cancellationToken)
+			})
+
+			vsc.window.showInformationMessage.mockResolvedValueOnce(undefined as any)
+			vi.useFakeTimers()
+
+			const flowPromise = (mcpHub as any)._initiateOAuthFlow(
+				serverName,
+				source,
+				config,
+				mockAuthProvider,
+				mockTransport,
+				mockConnection,
+			)
+
+			await vi.advanceTimersByTimeAsync(OAUTH_FLOW_TIMEOUT_MS)
+			await flowPromise
+
+			expect(vsc.window.showInformationMessage).toHaveBeenCalledTimes(1)
+			expect(capturedProgress.report).toHaveBeenCalledWith({
+				message: t("mcp:oauth.flow.dismissedHint"),
+			})
+		})
+
+		it("should resolve when cross-window tokens arrive", async () => {
+			vsc.window.showInformationMessage.mockImplementation(() => {
+				return new Promise(() => {})
+			})
+
+			mockSecretStorage.onDidChange.mockImplementation((_key: string, cb: () => void) => {
+				queueMicrotask(() => {
+					mockSecretStorage.getOAuthData.mockResolvedValue({
+						expires_at: Date.now() + 10 * 60 * 1000,
+					})
+					cb()
+				})
+				return vi.fn()
+			})
+
+			await (mcpHub as any)._initiateOAuthFlow(
+				serverName,
+				source,
+				config,
+				mockAuthProvider,
+				mockTransport,
+				mockConnection,
+			)
+
+			expect(mockAuthProvider.close).toHaveBeenCalled()
+			expect((mcpHub as any).deleteConnection).toHaveBeenCalledWith(serverName, source)
+			expect((mcpHub as any).connectToServer).toHaveBeenCalled()
+		})
+
+		it("should skip flow when valid tokens already exist", async () => {
+			mockSecretStorage.getOAuthData.mockResolvedValue({
+				expires_at: Date.now() + 10 * 60 * 1000,
+			})
+
+			await (mcpHub as any)._initiateOAuthFlow(
+				serverName,
+				source,
+				config,
+				mockAuthProvider,
+				mockTransport,
+				mockConnection,
+			)
+
+			expect(vsc.window.withProgress).not.toHaveBeenCalled()
+			expect(mockAuthProvider.close).toHaveBeenCalled()
+			expect((mcpHub as any).deleteConnection).toHaveBeenCalledWith(serverName, source)
+			expect((mcpHub as any).connectToServer).toHaveBeenCalled()
+		})
+
+		it("should disconnect and flag error when user cancels the OAuth flow", async () => {
+			// Override withProgress for this test to capture the cancellation token
+			let capturedCancellationToken: any
+			vsc.window.withProgress.mockImplementationOnce((_options: any, task: any) => {
+				const progress = { report: vi.fn() }
+				const tokenListeners: Array<() => void> = []
+				capturedCancellationToken = {
+					isCancellationRequested: false,
+					onCancellationRequested: vi.fn((cb: () => void) => {
+						tokenListeners.push(cb)
+						return { dispose: vi.fn() }
+					}),
+					_fire: () => tokenListeners.forEach((cb) => cb()),
+				}
+				return task(progress, capturedCancellationToken)
+			})
+
+			const flowPromise = (mcpHub as any)._initiateOAuthFlow(
+				serverName,
+				source,
+				config,
+				mockAuthProvider,
+				mockTransport,
+				mockConnection,
+			)
+
+			// Wait for withProgress to be invoked: getOAuthData must resolve first,
+			// then the continuation calls withProgress synchronously, setting capturedCancellationToken.
+			await vi.waitFor(() => expect(capturedCancellationToken).toBeDefined())
+			capturedCancellationToken._fire()
+
+			await flowPromise
+
+			expect(mockConnection.server.status).toBe("disconnected")
+			expect((mcpHub as any).appendErrorMessage).toHaveBeenCalled()
+			expect(mockAuthProvider.close).toHaveBeenCalled()
+		})
+
+		it("should handle a token that is already cancelled at listener registration time", async () => {
+			// Regression: VS Code's CancellationToken.onCancellationRequested() fires the
+			// callback synchronously inside the registration call when the token is already
+			// cancelled. If cleanup() captures `const cancellationDisposable = onCancellationRequested(...)`
+			// from outer scope, the callback runs while that binding is still in the temporal
+			// dead zone and accessing it throws ReferenceError. cleanup() must therefore
+			// receive the disposable as a parameter and the cancellation callback must invoke
+			// cleanup() without it.
+			vsc.window.withProgress.mockImplementationOnce((_options: any, task: any) => {
+				const progress = { report: vi.fn() }
+				const cancellationToken = {
+					isCancellationRequested: true,
+					// Fire synchronously during registration - simulates an already-cancelled
+					// token in real VS Code.
+					onCancellationRequested: vi.fn((cb: () => void) => {
+						cb()
+						return { dispose: vi.fn() }
+					}),
+				}
+				return task(progress, cancellationToken)
+			})
+
+			await expect(
+				(mcpHub as any)._initiateOAuthFlow(
+					serverName,
+					source,
+					config,
+					mockAuthProvider,
+					mockTransport,
+					mockConnection,
+				),
+			).resolves.toBeUndefined()
+
+			expect(mockConnection.server.status).toBe("disconnected")
+			expect((mcpHub as any).appendErrorMessage).toHaveBeenCalled()
+			expect(mockAuthProvider.close).toHaveBeenCalled()
+
+			// Pin the watcher-after-cleanup race: when the cancellation callback fires
+			// synchronously during onCancellationRequested(...) registration, cleanup()
+			// runs before the _oauthWatchers.set() that would have added the entry.
+			// If the registration happens AFTER the callback is installed, the entry
+			// is added after disposal and remains orphaned in the map. Registering the
+			// watcher BEFORE installing the callback ensures cleanup() finds and
+			// deletes it cleanly.
+			expect((mcpHub as any)._oauthWatchers.has(`${serverName}:${source}`)).toBe(false)
+		})
+
+		it("should disconnect and flag error when OAuth flow times out", async () => {
+			vi.useFakeTimers()
+			vsc.window.showInformationMessage.mockImplementation(() => {
+				return new Promise(() => {})
+			})
+
+			const flowPromise = (mcpHub as any)._initiateOAuthFlow(
+				serverName,
+				source,
+				config,
+				mockAuthProvider,
+				mockTransport,
+				mockConnection,
+			)
+
+			await vi.advanceTimersByTimeAsync(OAUTH_FLOW_TIMEOUT_MS)
+			await flowPromise
+
+			expect(mockConnection.server.status).toBe("disconnected")
+			expect((mcpHub as any).appendErrorMessage).toHaveBeenCalled()
+			expect(mockAuthProvider.close).toHaveBeenCalled()
+		})
+
+		it("should dispose the cancellation listener when the OAuth flow times out", async () => {
+			vi.useFakeTimers()
+			const mockDispose = vi.fn()
+			vsc.window.withProgress.mockImplementationOnce((_options: any, task: any) => {
+				const progress = { report: vi.fn() }
+				const cancellationToken = {
+					isCancellationRequested: false,
+					onCancellationRequested: vi.fn(() => ({ dispose: mockDispose })),
+				}
+				return task(progress, cancellationToken)
+			})
+			vsc.window.showInformationMessage.mockImplementation(() => new Promise(() => {}))
+
+			const flowPromise = (mcpHub as any)._initiateOAuthFlow(
+				serverName,
+				source,
+				config,
+				mockAuthProvider,
+				mockTransport,
+				mockConnection,
+			)
+
+			await vi.advanceTimersByTimeAsync(OAUTH_FLOW_TIMEOUT_MS)
+			await flowPromise
+
+			// cleanup(cancellationDisposable) inside the timeout handler must dispose the listener
+			expect(mockDispose).toHaveBeenCalled()
+		})
+
+		it("should resolve without calling _completeOAuthFlow when tokens exist at click time", async () => {
+			// Tokens are present when Authenticate is clicked (click-time guard in the loop).
+			// First call (pre-withProgress early-return check) returns null so withProgress runs.
+			// Second call (after click) returns valid tokens, exercising the click-time guard.
+			vsc.window.showInformationMessage.mockResolvedValueOnce(t("mcp:oauth.flow.authenticateButton") as any)
+			mockSecretStorage.getOAuthData
+				.mockResolvedValueOnce(null) // pre-check: no tokens yet, flow proceeds to withProgress
+				.mockResolvedValue({ expires_at: Date.now() + 10 * 60 * 1000 }) // at click time
+
+			const completeOAuthSpy = vi.spyOn(mcpHub as any, "_completeOAuthFlow")
+
+			await (mcpHub as any)._initiateOAuthFlow(
+				serverName,
+				source,
+				config,
+				mockAuthProvider,
+				mockTransport,
+				mockConnection,
+			)
+
+			expect(completeOAuthSpy).not.toHaveBeenCalled()
+			expect(mockAuthProvider.close).toHaveBeenCalled()
+			expect((mcpHub as any).deleteConnection).toHaveBeenCalledWith(serverName, source)
+			expect((mcpHub as any).connectToServer).toHaveBeenCalled()
+		})
+
+		it("should resolve cleanly even when _completeOAuthFlow throws", async () => {
+			vsc.window.showInformationMessage.mockResolvedValueOnce(t("mcp:oauth.flow.authenticateButton") as any)
+			vi.spyOn(mcpHub as any, "_completeOAuthFlow").mockRejectedValue(new Error("network failure"))
+
+			await expect(
+				(mcpHub as any)._initiateOAuthFlow(
+					serverName,
+					source,
+					config,
+					mockAuthProvider,
+					mockTransport,
+					mockConnection,
+				),
+			).resolves.toBeUndefined()
+		})
+
+		it("should disconnect and flag error when Cancel is pressed after Authenticate is clicked", async () => {
+			// Simulate: user clicks Authenticate in the toast, then cancels via the progress bar
+			// while waitForAuthCode is still pending.
+			let capturedCancellationToken: any
+			vsc.window.withProgress.mockImplementationOnce((_options: any, task: any) => {
+				const progress = { report: vi.fn() }
+				const tokenListeners: Array<() => void> = []
+				capturedCancellationToken = {
+					isCancellationRequested: false,
+					onCancellationRequested: vi.fn((cb: () => void) => {
+						tokenListeners.push(cb)
+						return { dispose: vi.fn() }
+					}),
+					_fire: () => {
+						capturedCancellationToken.isCancellationRequested = true
+						tokenListeners.forEach((cb) => cb())
+					},
+				}
+				return task(progress, capturedCancellationToken)
+			})
+
+			// Toast resolves immediately with Authenticate clicked
+			vsc.window.showInformationMessage.mockResolvedValueOnce(t("mcp:oauth.flow.authenticateButton") as any)
+			mockSecretStorage.getOAuthData.mockResolvedValue(null) // no pre-existing tokens
+
+			// waitForAuthCode never resolves - simulates browser waiting for the callback
+			mockAuthProvider.waitForAuthCode.mockReturnValue(new Promise(() => {}))
+
+			const flowPromise = (mcpHub as any)._initiateOAuthFlow(
+				serverName,
+				source,
+				config,
+				mockAuthProvider,
+				mockTransport,
+				mockConnection,
+			)
+
+			// Let the flow advance: getOAuthData resolves, withProgress runs,
+			// showInformationMessage resolves (Authenticate clicked), getOAuthData
+			// re-checked (null), cleanup() called, _completeOAuthFlow entered,
+			// openBrowser() called, then waitForAuthCode blocks.
+			await new Promise((r) => setTimeout(r, 0))
+
+			// Fire Cancel on the progress bar while waitForAuthCode is blocked
+			capturedCancellationToken._fire()
+
+			await flowPromise
+
+			expect(mockConnection.server.status).toBe("disconnected")
+			expect((mcpHub as any).appendErrorMessage).toHaveBeenCalledWith(
+				mockConnection,
+				t("mcp:oauth.flow.cancelled"),
+			)
+			expect(mockAuthProvider.close).toHaveBeenCalled()
+		})
+
+		it("should not reconnect when hub is disposed while cross-window tokens arrive", async () => {
+			vi.useFakeTimers()
+			vsc.window.showInformationMessage.mockImplementation(() => {
+				return new Promise(() => {})
+			})
+
+			mockSecretStorage.onDidChange.mockImplementation((_key: string, cb: () => void) => {
+				queueMicrotask(() => {
+					// Dispose the hub before the token callback runs
+					;(mcpHub as any).isDisposed = true
+					mockSecretStorage.getOAuthData.mockResolvedValue({
+						expires_at: Date.now() + 10 * 60 * 1000,
+					})
+					cb()
+				})
+				return vi.fn()
+			})
+
+			const flowPromise = (mcpHub as any)._initiateOAuthFlow(
+				serverName,
+				source,
+				config,
+				mockAuthProvider,
+				mockTransport,
+				mockConnection,
+			)
+
+			// Timeout to unblock the flow (watcher bailed due to isDisposed)
+			await vi.advanceTimersByTimeAsync(OAUTH_FLOW_TIMEOUT_MS)
+			await flowPromise
+
+			expect((mcpHub as any).connectToServer).not.toHaveBeenCalled()
+		})
+
+		it("should not reconnect when cross-window watcher fires but token is missing or expired", async () => {
+			vi.useFakeTimers()
+			vsc.window.showInformationMessage.mockImplementation(() => {
+				return new Promise(() => {})
+			})
+
+			// onDidChange fires immediately (simulates a storage event during the read gap)
+			// but getOAuthData returns undefined - no valid token written.
+			mockSecretStorage.onDidChange.mockImplementation((_key: string, cb: () => void) => {
+				cb() // fires synchronously - sets crossWindowTokenWritten flag
+				return vi.fn()
+			})
+			mockSecretStorage.getOAuthData.mockResolvedValue(undefined)
+
+			const flowPromise = (mcpHub as any)._initiateOAuthFlow(
+				serverName,
+				source,
+				config,
+				mockAuthProvider,
+				mockTransport,
+				mockConnection,
+			)
+
+			// Advance past the timeout so the flow can settle
+			await vi.advanceTimersByTimeAsync(OAUTH_FLOW_TIMEOUT_MS)
+			await flowPromise
+
+			// Should NOT have tried to reconnect - the watcher fired but no valid token exists
+			expect((mcpHub as any).connectToServer).not.toHaveBeenCalledWith(serverName, expect.anything(), source)
+		})
+
+		it("should reconnect when cross-window token is written while getOAuthData is in-flight", async () => {
+			// This covers the race: onDidChange fires BEFORE getOAuthData resolves.
+			// The flag causes a second read which finds the now-valid token.
+			let resolveGetOAuthData!: (value: any) => void
+			mockSecretStorage.getOAuthData
+				// First call (during the race window) - delayed, returns undefined
+				.mockImplementationOnce(
+					() =>
+						new Promise((r) => {
+							resolveGetOAuthData = r
+						}),
+				)
+				// Second call (after watcher fires) - valid token available
+				.mockResolvedValueOnce({ expires_at: Date.now() + 10 * 60 * 1000 })
+
+			// Watcher fires synchronously before getOAuthData resolves
+			mockSecretStorage.onDidChange.mockImplementation((_key: string, cb: () => void) => {
+				cb()
+				return vi.fn()
+			})
+
+			const flowPromise = (mcpHub as any)._initiateOAuthFlow(
+				serverName,
+				source,
+				config,
+				mockAuthProvider,
+				mockTransport,
+				mockConnection,
+			)
+
+			// Now let the first getOAuthData resolve with undefined
+			resolveGetOAuthData(undefined)
+			await flowPromise
+
+			expect(mockAuthProvider.close).toHaveBeenCalled()
+			expect((mcpHub as any).deleteConnection).toHaveBeenCalledWith(serverName, source)
+			expect((mcpHub as any).connectToServer).toHaveBeenCalled()
+			expect(vsc.window.withProgress).not.toHaveBeenCalled()
+		})
+
+		it("should cancel the previous watcher when called again for the same server", async () => {
+			vi.useFakeTimers()
+			vsc.window.showInformationMessage.mockImplementation(() => {
+				return new Promise(() => {})
+			})
+
+			// Start first flow (intentionally not awaited - the second call orphans it)
+			;(mcpHub as any)._initiateOAuthFlow(
+				serverName,
+				source,
+				config,
+				mockAuthProvider,
+				mockTransport,
+				mockConnection,
+			)
+
+			// Flush microtasks: getOAuthData resolves, then withProgress fires synchronously
+			// (registering the watcher) - no tick-counting needed.
+			await vi.advanceTimersByTimeAsync(0)
+			expect((mcpHub as any)._oauthWatchers.size).toBe(1)
+			const firstEntry = (mcpHub as any)._oauthWatchers.get(`${serverName}:${source}`)
+
+			// Start second flow for the same server - should tear down the first watcher
+			const secondFlow = (mcpHub as any)._initiateOAuthFlow(
+				serverName,
+				source,
+				config,
+				mockAuthProvider,
+				mockTransport,
+				mockConnection,
+			)
+
+			await vi.advanceTimersByTimeAsync(0)
+			// Still exactly one watcher for this server key
+			expect((mcpHub as any)._oauthWatchers.size).toBe(1)
+			// The first watcher's unsubscribe must have been called before replacement
+			expect(firstEntry.unsubscribe).toHaveBeenCalledOnce()
+			// Watcher entry was replaced (second flow's entry, not first)
+			const secondEntry = (mcpHub as any)._oauthWatchers.get(`${serverName}:${source}`)
+			expect(secondEntry).not.toBe(firstEntry)
+
+			// Advance past timeout so the second flow resolves
+			await vi.advanceTimersByTimeAsync(OAUTH_FLOW_TIMEOUT_MS)
+			await secondFlow
 		})
 	})
 })

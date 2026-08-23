@@ -1014,7 +1014,7 @@ export class NativeToolCallParser {
 							skill_modes: args.skill_modes ?? null,
 							setting_key: args.setting_key ?? null,
 							setting_value: args.setting_value ?? null,
-						} as NativeArgsFor<TName>
+						} as unknown as NativeArgsFor<TName>
 					}
 					break
 

@@ -1,6 +1,4 @@
 import * as vscode from "vscode"
-import type { ModelInfo } from "@roo-code/types"
-
 import { WebviewMessage } from "../../shared/WebviewMessage"
 import { defaultModeSlug } from "../../shared/modes"
 import { buildApiHandler } from "../../api"
@@ -20,7 +18,6 @@ export const generateSystemPrompt = async (provider: ClineProvider, message: Web
 		experiments,
 		language,
 		enableSubfolderRules,
-		alwaysAllowConfigChanges,
 	} = await provider.getState()
 
 	const diffStrategy = new MultiSearchReplaceDiffStrategy()
@@ -32,15 +29,12 @@ export const generateSystemPrompt = async (provider: ClineProvider, message: Web
 
 	const rooIgnoreInstructions = provider.getCurrentTask()?.rooIgnoreController?.getInstructions()
 
-	// Create a temporary API handler to read the model's live capabilities.
+	// Create a temporary API handler to check model info for stealth mode.
 	// This avoids relying on an active Cline instance which might not exist during preview.
-	let modelInfo: ModelInfo | undefined
-	let modelId: string | undefined
+	let modelInfo: { isStealthModel?: boolean } | undefined
 	try {
 		const tempApiHandler = buildApiHandler(apiConfiguration)
-		const model = tempApiHandler.getModel()
-		modelInfo = model.info
-		modelId = model.id
+		modelInfo = tempApiHandler.getModel().info
 	} catch (error) {
 		console.error("Error fetching model info for system prompt preview:", error)
 	}
@@ -66,13 +60,9 @@ export const generateSystemPrompt = async (provider: ClineProvider, message: Web
 				.getConfiguration(Package.name)
 				.get<boolean>("newTaskRequireTodos", false),
 			isStealthModel: modelInfo?.isStealthModel,
-			modelInfo,
-			providerName: apiConfiguration?.apiProvider,
-			reasoningEffort: apiConfiguration?.reasoningEffort,
-			configChangesAutoApproved: alwaysAllowConfigChanges ?? false,
 		},
 		undefined, // todoList
-		modelId,
+		undefined, // modelId
 		provider.getSkillsManager(),
 	)
 

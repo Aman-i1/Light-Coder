@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest"
+import { TelemetryService } from "@roo-code/telemetry"
 import { truncateConversation } from "../index"
 import { getEffectiveApiHistory, cleanupAfterTruncation } from "../../condense"
 import { ApiMessage } from "../../task-persistence/apiMessages"
@@ -7,6 +8,11 @@ describe("Non-Destructive Sliding Window Truncation", () => {
 	let messages: ApiMessage[]
 
 	beforeEach(() => {
+		// Initialize TelemetryService for tests
+		if (!TelemetryService.hasInstance()) {
+			TelemetryService.createInstance([])
+		}
+
 		// Create a sample conversation with 11 messages (1 initial + 10 conversation messages)
 		messages = [
 			{ role: "user", content: "Initial task", ts: 1000 },

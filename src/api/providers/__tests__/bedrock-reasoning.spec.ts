@@ -4,6 +4,9 @@ import { AwsBedrockHandler } from "../bedrock"
 import { BedrockRuntimeClient, ConverseStreamCommand } from "@aws-sdk/client-bedrock-runtime"
 import { logger } from "../../../utils/logging"
 
+import { clearAllMocks } from "../../../test-utils/reset"
+import { providerIdentifiers } from "@roo-code/types/provider-identifiers"
+
 // Mock the AWS SDK
 vi.mock("@aws-sdk/client-bedrock-runtime")
 vi.mock("../../../utils/logging")
@@ -20,28 +23,30 @@ describe("AwsBedrockHandler - Extended Thinking", () => {
 		mockSend = vi.fn()
 
 		// Mock ConverseStreamCommand to capture the payload
-		;(ConverseStreamCommand as unknown as ReturnType<typeof vi.fn>).mockImplementation((payload) => {
+		;(ConverseStreamCommand as unknown as ReturnType<typeof vi.fn>).mockImplementation(function (payload) {
 			capturedPayload = payload
 			return {
 				input: payload,
 			}
 		})
-		;(BedrockRuntimeClient as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => ({
-			send: mockSend,
-			config: { region: "us-east-1" },
-		}))
-		;(logger.info as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => {})
-		;(logger.error as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => {})
+		;(BedrockRuntimeClient as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {
+			return {
+				send: mockSend,
+				config: { region: "us-east-1" },
+			}
+		})
+		;(logger.info as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {})
+		;(logger.error as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {})
 	})
 
 	afterEach(() => {
-		vi.clearAllMocks()
+		clearAllMocks()
 	})
 
 	describe("Extended Thinking Support", () => {
 		it("should include thinking parameter for Claude Sonnet 4 when reasoning is enabled", async () => {
 			handler = new AwsBedrockHandler({
-				apiProvider: "bedrock",
+				apiProvider: providerIdentifiers.bedrock,
 				apiModelId: "anthropic.claude-sonnet-4-20250514-v1:0",
 				awsRegion: "us-east-1",
 				enableReasoningEffort: true,
@@ -109,7 +114,7 @@ describe("AwsBedrockHandler - Extended Thinking", () => {
 
 		it("should pass thinking parameters from metadata", async () => {
 			handler = new AwsBedrockHandler({
-				apiProvider: "bedrock",
+				apiProvider: providerIdentifiers.bedrock,
 				apiModelId: "anthropic.claude-3-7-sonnet-20250219-v1:0",
 				awsRegion: "us-east-1",
 			})
@@ -152,7 +157,7 @@ describe("AwsBedrockHandler - Extended Thinking", () => {
 
 		it("should log when extended thinking is enabled", async () => {
 			handler = new AwsBedrockHandler({
-				apiProvider: "bedrock",
+				apiProvider: providerIdentifiers.bedrock,
 				apiModelId: "anthropic.claude-opus-4-20250514-v1:0",
 				awsRegion: "us-east-1",
 				enableReasoningEffort: true,
@@ -184,7 +189,7 @@ describe("AwsBedrockHandler - Extended Thinking", () => {
 
 		it("should not include topP when thinking is disabled (global removal)", async () => {
 			handler = new AwsBedrockHandler({
-				apiProvider: "bedrock",
+				apiProvider: providerIdentifiers.bedrock,
 				apiModelId: "anthropic.claude-3-7-sonnet-20250219-v1:0",
 				awsRegion: "us-east-1",
 				// Note: no enableReasoningEffort = true, so thinking is disabled
@@ -230,7 +235,7 @@ describe("AwsBedrockHandler - Extended Thinking", () => {
 
 		it("should enable reasoning when enableReasoningEffort is true in settings", async () => {
 			handler = new AwsBedrockHandler({
-				apiProvider: "bedrock",
+				apiProvider: providerIdentifiers.bedrock,
 				apiModelId: "anthropic.claude-sonnet-4-20250514-v1:0",
 				awsRegion: "us-east-1",
 				enableReasoningEffort: true, // This should trigger reasoning
@@ -284,7 +289,7 @@ describe("AwsBedrockHandler - Extended Thinking", () => {
 
 		it("should support API key authentication", async () => {
 			handler = new AwsBedrockHandler({
-				apiProvider: "bedrock",
+				apiProvider: providerIdentifiers.bedrock,
 				apiModelId: "anthropic.claude-3-5-sonnet-20241022-v2:0",
 				awsRegion: "us-east-1",
 				awsUseApiKey: true,

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react"
+import React, { createContext, useCallback, useEffect, useState } from "react"
 
 import {
 	type ProviderSettings,
@@ -7,15 +7,21 @@ import {
 	type ModeConfig,
 	type ExperimentId,
 	type TodoItem,
+	type TelemetrySetting,
 	type OrganizationAllowList,
+	type CloudOrganizationMembership,
 	type ExtensionMessage,
 	type ExtensionState,
+	type MarketplaceInstalledMetadata,
 	type SkillMetadata,
+	type RuleMetadata,
 	type Command,
 	type McpServer,
 	RouterModels,
+	RouterModelsMessageType,
 	ORGANIZATION_ALLOW_ALL,
 	DEFAULT_CHECKPOINT_TIMEOUT_SECONDS,
+	DEFAULT_DIFF_FUZZY_THRESHOLD,
 } from "@roo-code/types"
 
 import { findLastIndex } from "@roo/array"
@@ -40,12 +46,20 @@ export interface ExtensionStateContextType extends ExtensionState {
 	openedTabs: Array<{ label: string; isActive: boolean; path?: string }>
 	commands: Command[]
 	organizationAllowList: OrganizationAllowList
+	organizationSettingsVersion: number
+	cloudIsAuthenticated: boolean
+	cloudOrganizations?: CloudOrganizationMembership[]
+	sharingEnabled: boolean
+	publicSharingEnabled: boolean
+	mdmCompliant?: boolean
 	hasOpenedModeSelector: boolean // New property to track if user has opened mode selector
 	setHasOpenedModeSelector: (value: boolean) => void // Setter for the new property
 	alwaysAllowFollowupQuestions: boolean // New property for follow-up questions auto-approve
 	setAlwaysAllowFollowupQuestions: (value: boolean) => void // Setter for the new property
 	followupAutoApproveTimeoutMs: number | undefined // Timeout in ms for auto-approving follow-up questions
 	setFollowupAutoApproveTimeoutMs: (value: number) => void // Setter for the timeout
+	marketplaceItems?: any[]
+	marketplaceInstalledMetadata?: MarketplaceInstalledMetadata
 	profileThresholds: Record<string, number>
 	setProfileThresholds: (value: Record<string, number>) => void
 	setApiConfiguration: (config: ProviderSettings) => void
@@ -58,7 +72,6 @@ export interface ExtensionStateContextType extends ExtensionState {
 	setAlwaysAllowMcp: (value: boolean) => void
 	setAlwaysAllowModeSwitch: (value: boolean) => void
 	setAlwaysAllowSubtasks: (value: boolean) => void
-	setAlwaysAllowConfigChanges: (value: boolean) => void
 	setShowRooIgnoredFiles: (value: boolean) => void
 	setEnableSubfolderRules: (value: boolean) => void
 	setShowAnnouncement: (value: boolean) => void
@@ -74,6 +87,7 @@ export interface ExtensionStateContextType extends ExtensionState {
 	setTerminalShellIntegrationDisabled: (value: boolean) => void
 	terminalZdotdir?: boolean
 	setTerminalZdotdir: (value: boolean) => void
+	terminalProfile?: string
 	setTtsEnabled: (value: boolean) => void
 	setTtsSpeed: (value: number) => void
 	setEnableCheckpoints: (value: boolean) => void
@@ -84,6 +98,8 @@ export interface ExtensionStateContextType extends ExtensionState {
 	setTerminalOutputPreviewSize: (value: "small" | "medium" | "large") => void
 	mcpEnabled: boolean
 	setMcpEnabled: (value: boolean) => void
+	taskSyncEnabled: boolean
+	setTaskSyncEnabled: (value: boolean) => void
 	setCurrentApiConfigName: (value: string) => void
 	setListApiConfigMeta: (value: ProviderSettingsEntry[]) => void
 	mode: Mode
@@ -99,17 +115,21 @@ export interface ExtensionStateContextType extends ExtensionState {
 	setMaxOpenTabsContext: (value: number) => void
 	maxWorkspaceFiles: number
 	setMaxWorkspaceFiles: (value: number) => void
+	setTelemetrySetting: (value: TelemetrySetting) => void
 	awsUsePromptCache?: boolean
 	setAwsUsePromptCache: (value: boolean) => void
 	maxImageFileSize: number
 	setMaxImageFileSize: (value: number) => void
 	maxTotalImageSize: number
 	setMaxTotalImageSize: (value: number) => void
+	machineId?: string
 	pinnedApiConfigs?: Record<string, boolean>
 	setPinnedApiConfigs: (value: Record<string, boolean>) => void
 	togglePinnedApiConfig: (configName: string) => void
 	setHistoryPreviewCollapsed: (value: boolean) => void
 	setReasoningBlockCollapsed: (value: boolean) => void
+	chatFontSize?: number
+	setChatFontSize: (value: number | undefined) => void
 	enterBehavior?: "send" | "newline"
 	setEnterBehavior: (value: "send" | "newline") => void
 	autoCondenseContext: boolean
@@ -130,6 +150,7 @@ export interface ExtensionStateContextType extends ExtensionState {
 	showWorktreesInHomeScreen: boolean
 	setShowWorktreesInHomeScreen: (value: boolean) => void
 	skills?: SkillMetadata[]
+	rules: RuleMetadata[]
 }
 
 export const ExtensionStateContext = createContext<ExtensionStateContextType | undefined>(undefined)
@@ -150,7 +171,7 @@ export const mergeExtensionState = (prevState: ExtensionState, newState: Partial
 	const rest = { ...prevRest, ...newRest }
 
 	// Protect clineMessages from stale state pushes using sequence numbering.
-	// Multiple async event sources (settings, task streaming) can trigger
+	// Multiple async event sources (cloud auth, settings, task streaming) can trigger
 	// concurrent state pushes. If a stale push arrives after a newer one, its clineMessages
 	// would overwrite the newer messages. The sequence number prevents this by only applying
 	// clineMessages when the incoming seq is strictly greater than the last applied seq.
@@ -175,73 +196,96 @@ export const mergeExtensionState = (prevState: ExtensionState, newState: Partial
 	}
 }
 
-export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-	const [state, setState] = useState<ExtensionState>({
-		apiConfiguration: {},
-		version: "",
-		clineMessages: [],
-		taskHistory: [],
-		shouldShowAnnouncement: false,
-		allowedCommands: [],
-		deniedCommands: [],
-		soundEnabled: false,
-		soundVolume: 0.5,
-		ttsEnabled: false,
-		ttsSpeed: 1.0,
-		enableCheckpoints: true,
-		checkpointTimeout: DEFAULT_CHECKPOINT_TIMEOUT_SECONDS, // Default to 15 seconds
-		language: "en", // Default language code
-		writeDelayMs: 1000,
-		terminalShellIntegrationTimeout: 4000,
-		mcpEnabled: true,
-		currentApiConfigName: "default",
-		listApiConfigMeta: [],
-		mode: defaultModeSlug,
-		customModePrompts: defaultPrompts,
-		customSupportPrompts: {},
-		experiments: experimentDefault,
-		enhancementApiConfigId: "",
-		hasOpenedModeSelector: false, // Default to false (not opened yet)
-		autoApprovalEnabled: false,
-		customModes: [],
-		maxOpenTabsContext: 20,
-		maxWorkspaceFiles: 200,
-		cwd: "",
-		showRooIgnoredFiles: true, // Default to showing .rooignore'd files with lock symbol (current behavior).
-		enableSubfolderRules: false, // Default to disabled - must be enabled to load rules from subdirectories
-		renderContext: "sidebar",
-		maxReadFileLine: -1, // Default max line limit for read_file tool (-1 for default)
-		maxImageFileSize: 5, // Default max image file size in MB
-		maxTotalImageSize: 20, // Default max total image size in MB
-		pinnedApiConfigs: {}, // Empty object for pinned API configs
-		terminalZshOhMy: false, // Default Oh My Zsh integration setting
-		terminalZshP10k: false, // Default Powerlevel10k integration setting
-		terminalZdotdir: false, // Default ZDOTDIR handling setting
-		historyPreviewCollapsed: false, // Initialize the new state (default to expanded)
-		reasoningBlockCollapsed: true, // Default to collapsed
-		enterBehavior: "send", // Default: Enter sends, Shift+Enter creates newline
-		organizationAllowList: ORGANIZATION_ALLOW_ALL,
-		autoCondenseContext: true,
-		autoCondenseContextPercent: 100,
-		profileThresholds: {},
-		codebaseIndexConfig: {
-			codebaseIndexEnabled: true,
-			codebaseIndexQdrantUrl: "http://localhost:6333",
-			codebaseIndexEmbedderProvider: "openai",
-			codebaseIndexEmbedderBaseUrl: "",
-			codebaseIndexEmbedderModelId: "",
-			codebaseIndexSearchMaxResults: undefined,
-			codebaseIndexSearchMinScore: undefined,
-		},
-		codebaseIndexModels: { ollama: {}, openai: {} },
-		includeDiagnosticMessages: true,
-		maxDiagnosticMessages: 50,
-		openRouterImageApiKey: "",
-		openRouterImageGenerationSelectedModel: "",
-		includeCurrentTime: true,
-		includeCurrentCost: true,
-		lockApiConfigAcrossModes: false,
-	})
+const createInitialExtensionState = (): ExtensionState => ({
+	apiConfiguration: {},
+	version: "",
+	clineMessages: [],
+	taskHistory: [],
+	shouldShowAnnouncement: false,
+	allowedCommands: [],
+	deniedCommands: [],
+	allowedReadFiles: [],
+	allowedWriteFiles: [],
+	soundEnabled: false,
+	soundVolume: 0.5,
+	ttsEnabled: false,
+	ttsSpeed: 1.0,
+	enableCheckpoints: true,
+	checkpointTimeout: DEFAULT_CHECKPOINT_TIMEOUT_SECONDS, // Default to 15 seconds
+	language: "en", // Default language code
+	writeDelayMs: 1000,
+	diffFuzzyThreshold: DEFAULT_DIFF_FUZZY_THRESHOLD,
+	terminalShellIntegrationTimeout: 4000,
+	mcpEnabled: true,
+	taskSyncEnabled: false,
+	currentApiConfigName: "default",
+	listApiConfigMeta: [],
+	mode: defaultModeSlug,
+	customModePrompts: defaultPrompts,
+	customSupportPrompts: {},
+	experiments: experimentDefault,
+	enhancementApiConfigId: "",
+	hasOpenedModeSelector: false, // Default to false (not opened yet)
+	autoApprovalEnabled: false,
+	customModes: [],
+	maxOpenTabsContext: 20,
+	maxWorkspaceFiles: 200,
+	cwd: "",
+	telemetrySetting: "unset",
+	showRooIgnoredFiles: true, // Default to showing .rooignore'd files with lock symbol (current behavior).
+	enableSubfolderRules: false, // Default to disabled - must be enabled to load rules from subdirectories
+	renderContext: "sidebar",
+	maxReadFileLine: -1, // Default max line limit for read_file tool (-1 for default)
+	maxImageFileSize: 5, // Default max image file size in MB
+	maxTotalImageSize: 20, // Default max total image size in MB
+	pinnedApiConfigs: {}, // Empty object for pinned API configs
+	terminalZshOhMy: false, // Default Oh My Zsh integration setting
+	terminalZshP10k: false, // Default Powerlevel10k integration setting
+	terminalZdotdir: false, // Default ZDOTDIR handling setting
+	terminalProfile: undefined, // Default VS Code terminal profile (use VS Code default)
+	historyPreviewCollapsed: false, // Initialize the new state (default to expanded)
+	reasoningBlockCollapsed: true, // Default to collapsed
+	enterBehavior: "send", // Default: Enter sends, Shift+Enter creates newline
+	cloudUserInfo: null,
+	cloudIsAuthenticated: false,
+	cloudOrganizations: [],
+	sharingEnabled: false,
+	publicSharingEnabled: false,
+	organizationAllowList: ORGANIZATION_ALLOW_ALL,
+	organizationSettingsVersion: -1,
+	autoCondenseContext: true,
+	autoCondenseContextPercent: 100,
+	profileThresholds: {},
+	codebaseIndexConfig: {
+		codebaseIndexEnabled: true,
+		codebaseIndexQdrantUrl: "http://localhost:6333",
+		codebaseIndexEmbedderProvider: "openai",
+		codebaseIndexEmbedderBaseUrl: "",
+		codebaseIndexEmbedderModelId: "",
+		codebaseIndexSearchMaxResults: undefined,
+		codebaseIndexSearchMinScore: undefined,
+	},
+	codebaseIndexModels: { ollama: {}, openai: {} },
+	includeDiagnosticMessages: true,
+	maxDiagnosticMessages: 50,
+	openRouterImageApiKey: "",
+	openRouterImageGenerationSelectedModel: "",
+	includeCurrentTime: true,
+	includeCurrentCost: true,
+	lockApiConfigAcrossModes: false,
+})
+
+type ExtensionStateProviderInitialState = Partial<ExtensionState> & {
+	routerModels?: RouterModels
+}
+
+export const ExtensionStateContextProvider: React.FC<{
+	children: React.ReactNode
+	initialState?: ExtensionStateProviderInitialState
+}> = ({ children, initialState }) => {
+	const [state, setState] = useState<ExtensionState>(() =>
+		mergeExtensionState(createInitialExtensionState(), initialState ?? {}),
+	)
 
 	const [didHydrateState, setDidHydrateState] = useState(false)
 	const [showWelcome, setShowWelcome] = useState(false)
@@ -251,13 +295,30 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 	const [commands, setCommands] = useState<Command[]>([])
 	const [mcpServers, setMcpServers] = useState<McpServer[]>([])
 	const [currentCheckpoint, setCurrentCheckpoint] = useState<string>()
-	const [extensionRouterModels, setExtensionRouterModels] = useState<RouterModels | undefined>(undefined)
-	const [alwaysAllowFollowupQuestions, setAlwaysAllowFollowupQuestions] = useState(false) // Add state for follow-up questions auto-approve
-	const [followupAutoApproveTimeoutMs, setFollowupAutoApproveTimeoutMs] = useState<number | undefined>(undefined) // Will be set from global settings
+	const [extensionRouterModels, setExtensionRouterModels] = useState<RouterModels | undefined>(
+		() => initialState?.routerModels,
+	)
+	const [marketplaceItems, setMarketplaceItems] = useState<any[]>(() => initialState?.marketplaceItems ?? [])
+	const [alwaysAllowFollowupQuestions, setAlwaysAllowFollowupQuestions] = useState(
+		() => initialState?.alwaysAllowFollowupQuestions ?? false,
+	) // Add state for follow-up questions auto-approve
+	const [followupAutoApproveTimeoutMs, setFollowupAutoApproveTimeoutMs] = useState<number | undefined>(
+		() => initialState?.followupAutoApproveTimeoutMs,
+	) // Will be set from global settings
+	const [marketplaceInstalledMetadata, setMarketplaceInstalledMetadata] = useState<MarketplaceInstalledMetadata>(
+		() =>
+			initialState?.marketplaceInstalledMetadata ?? {
+				project: {},
+				global: {},
+			},
+	)
 	const [skills, setSkills] = useState<SkillMetadata[]>([])
-	const [includeTaskHistoryInEnhance, setIncludeTaskHistoryInEnhance] = useState(true)
-	const [includeCurrentTime, setIncludeCurrentTime] = useState(true)
-	const [includeCurrentCost, setIncludeCurrentCost] = useState(true)
+	const [rules, setRules] = useState<RuleMetadata[]>([])
+	const [includeTaskHistoryInEnhance, setIncludeTaskHistoryInEnhance] = useState(
+		() => initialState?.includeTaskHistoryInEnhance ?? true,
+	)
+	const [includeCurrentTime, setIncludeCurrentTime] = useState(() => initialState?.includeCurrentTime ?? true)
+	const [includeCurrentCost, setIncludeCurrentCost] = useState(() => initialState?.includeCurrentCost ?? true)
 
 	const setListApiConfigMeta = useCallback(
 		(value: ProviderSettingsEntry[]) => setState((prevState) => ({ ...prevState, listApiConfigMeta: value })),
@@ -281,7 +342,7 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 				case "state": {
 					const newState = message.state ?? {}
 					setState((prevState) => mergeExtensionState(prevState, newState))
-					setShowWelcome(!checkExistKey(newState.apiConfiguration))
+					setShowWelcome(!checkExistKey(newState.apiConfiguration, newState.zooCodeIsAuthenticated))
 					setDidHydrateState(true)
 					// Update alwaysAllowFollowupQuestions if present in state message
 					if ((newState as any).alwaysAllowFollowupQuestions !== undefined) {
@@ -302,6 +363,13 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 					// Update includeCurrentCost if present in state message
 					if ((newState as any).includeCurrentCost !== undefined) {
 						setIncludeCurrentCost((newState as any).includeCurrentCost)
+					}
+					// Handle marketplace data if present in state message
+					if (newState.marketplaceItems !== undefined) {
+						setMarketplaceItems(newState.marketplaceItems)
+					}
+					if (newState.marketplaceInstalledMetadata !== undefined) {
+						setMarketplaceInstalledMetadata(newState.marketplaceInstalledMetadata)
 					}
 					break
 				}
@@ -346,7 +414,7 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 							return { ...prevState, clineMessages: newClineMessages }
 						}
 						// Log a warning if messageUpdated arrives for a timestamp not in the
-						// frontend's clineMessages. With the sequence guard in place,
+						// frontend's clineMessages. With the seq guard and cloud event isolation
 						// (layers 1+2), this should not happen under normal conditions. If it
 						// does, it signals a state synchronization issue worth investigating.
 						console.warn(
@@ -363,6 +431,10 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 					}
 					break
 				}
+				case "rules": {
+					setRules(message.rules ?? [])
+					break
+				}
 				case "mcpServers": {
 					setMcpServers(message.mcpServers ?? [])
 					break
@@ -375,8 +447,23 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 					setListApiConfigMeta(message.listApiConfig ?? [])
 					break
 				}
-				case "routerModels": {
-					setExtensionRouterModels(message.routerModels)
+				case RouterModelsMessageType.routerModels: {
+					const provider = message.values?.provider as string | undefined
+					const incoming = message.routerModels
+					if (provider && incoming) {
+						setExtensionRouterModels((current) => (current ? { ...current, ...incoming } : incoming))
+					} else {
+						setExtensionRouterModels(incoming)
+					}
+					break
+				}
+				case "marketplaceData": {
+					if (message.marketplaceItems !== undefined) {
+						setMarketplaceItems(message.marketplaceItems)
+					}
+					if (message.marketplaceInstalledMetadata !== undefined) {
+						setMarketplaceInstalledMetadata(message.marketplaceInstalledMetadata)
+					}
 					break
 				}
 				case "taskHistoryUpdated": {
@@ -430,8 +517,22 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 		vscode.postMessage({ type: "webviewDidLaunch" })
 	}, [])
 
+	// Apply the configurable chat font size as a CSS variable. When unset, the
+	// override is removed so the UI falls back to VS Code's `--vscode-font-size`.
+	useEffect(() => {
+		const root = document.documentElement
+		if (typeof state.chatFontSize === "number") {
+			root.style.setProperty("--zoo-chat-font-size", `${state.chatFontSize}px`)
+		} else {
+			root.style.removeProperty("--zoo-chat-font-size")
+		}
+	}, [state.chatFontSize])
+
 	const contextValue: ExtensionStateContextType = {
 		...state,
+		// `chatFontSize` is persisted as nullish (null on reset); normalize null to
+		// undefined so it matches the context type and means "use VS Code default".
+		chatFontSize: state.chatFontSize ?? undefined,
 		reasoningBlockCollapsed: state.reasoningBlockCollapsed ?? true,
 		didHydrateState,
 		showWelcome,
@@ -445,9 +546,15 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 		ttsSpeed: state.ttsSpeed,
 		writeDelayMs: state.writeDelayMs,
 		routerModels: extensionRouterModels,
+		cloudIsAuthenticated: state.cloudIsAuthenticated ?? false,
+		cloudOrganizations: state.cloudOrganizations ?? [],
+		organizationSettingsVersion: state.organizationSettingsVersion ?? -1,
+		marketplaceItems,
+		marketplaceInstalledMetadata,
 		profileThresholds: state.profileThresholds ?? {},
 		alwaysAllowFollowupQuestions,
 		followupAutoApproveTimeoutMs,
+		taskSyncEnabled: state.taskSyncEnabled,
 		setExperimentEnabled: (id, enabled) =>
 			setState((prevState) => ({ ...prevState, experiments: { ...prevState.experiments, [id]: enabled } })),
 		setApiConfiguration,
@@ -462,8 +569,6 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 		setAlwaysAllowMcp: (value) => setState((prevState) => ({ ...prevState, alwaysAllowMcp: value })),
 		setAlwaysAllowModeSwitch: (value) => setState((prevState) => ({ ...prevState, alwaysAllowModeSwitch: value })),
 		setAlwaysAllowSubtasks: (value) => setState((prevState) => ({ ...prevState, alwaysAllowSubtasks: value })),
-		setAlwaysAllowConfigChanges: (value) =>
-			setState((prevState) => ({ ...prevState, alwaysAllowConfigChanges: value })),
 		setAlwaysAllowFollowupQuestions,
 		setFollowupAutoApproveTimeoutMs: (value) =>
 			setState((prevState) => ({ ...prevState, followupAutoApproveTimeoutMs: value })),
@@ -487,6 +592,7 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 			setState((prevState) => ({ ...prevState, terminalShellIntegrationDisabled: value })),
 		setTerminalZdotdir: (value) => setState((prevState) => ({ ...prevState, terminalZdotdir: value })),
 		setMcpEnabled: (value) => setState((prevState) => ({ ...prevState, mcpEnabled: value })),
+		setTaskSyncEnabled: (value) => setState((prevState) => ({ ...prevState, taskSyncEnabled: value }) as any),
 		setCurrentApiConfigName: (value) => setState((prevState) => ({ ...prevState, currentApiConfigName: value })),
 		setListApiConfigMeta,
 		setMode: (value: Mode) => setState((prevState) => ({ ...prevState, mode: value })),
@@ -498,6 +604,7 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 		setCustomModes: (value) => setState((prevState) => ({ ...prevState, customModes: value })),
 		setMaxOpenTabsContext: (value) => setState((prevState) => ({ ...prevState, maxOpenTabsContext: value })),
 		setMaxWorkspaceFiles: (value) => setState((prevState) => ({ ...prevState, maxWorkspaceFiles: value })),
+		setTelemetrySetting: (value) => setState((prevState) => ({ ...prevState, telemetrySetting: value })),
 		setShowRooIgnoredFiles: (value) => setState((prevState) => ({ ...prevState, showRooIgnoredFiles: value })),
 		setEnableSubfolderRules: (value) => setState((prevState) => ({ ...prevState, enableSubfolderRules: value })),
 		setAwsUsePromptCache: (value) => setState((prevState) => ({ ...prevState, awsUsePromptCache: value })),
@@ -523,6 +630,7 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 			setState((prevState) => ({ ...prevState, historyPreviewCollapsed: value })),
 		setReasoningBlockCollapsed: (value) =>
 			setState((prevState) => ({ ...prevState, reasoningBlockCollapsed: value })),
+		setChatFontSize: (value) => setState((prevState) => ({ ...prevState, chatFontSize: value })),
 		enterBehavior: state.enterBehavior ?? "send",
 		setEnterBehavior: (value) => setState((prevState) => ({ ...prevState, enterBehavior: value })),
 		setHasOpenedModeSelector: (value) => setState((prevState) => ({ ...prevState, hasOpenedModeSelector: value })),
@@ -545,6 +653,7 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 		includeCurrentCost,
 		setIncludeCurrentCost,
 		skills,
+		rules,
 		showWorktreesInHomeScreen: state.showWorktreesInHomeScreen ?? true,
 		setShowWorktreesInHomeScreen: (value) =>
 			setState((prevState) => ({ ...prevState, showWorktreesInHomeScreen: value })),
@@ -554,7 +663,7 @@ export const ExtensionStateContextProvider: React.FC<{ children: React.ReactNode
 }
 
 export const useExtensionState = () => {
-	const context = useContext(ExtensionStateContext)
+	const context = React.useContext(ExtensionStateContext)
 
 	if (context === undefined) {
 		throw new Error("useExtensionState must be used within an ExtensionStateContextProvider")

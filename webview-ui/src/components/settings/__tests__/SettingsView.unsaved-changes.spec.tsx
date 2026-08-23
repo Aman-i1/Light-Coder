@@ -1,19 +1,18 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react"
+import { screen, fireEvent, waitFor } from "@testing-library/react"
+
+import { renderWithExtensionState } from "@/utils/test-utils"
 import { vi, describe, it, expect, beforeEach } from "vitest"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient } from "@tanstack/react-query"
 import React from "react"
 
 import SettingsView from "../SettingsView"
+import { vscode } from "@src/utils/vscode"
 
-// Mock vscode API
-const mockPostMessage = vi.fn()
-const mockVscode = {
-	postMessage: mockPostMessage,
-}
-;(global as any).acquireVsCodeApi = () => mockVscode
+const postMessage = vi.spyOn(vscode, "postMessage").mockImplementation(() => {})
 
 // Mock the extension state context
 vi.mock("@src/context/ExtensionStateContext", () => ({
+	ExtensionStateContextProvider: ({ children }: any) => children,
 	useExtensionState: vi.fn(),
 }))
 
@@ -65,7 +64,7 @@ vi.mock("@src/components/ui", () => ({
 			{...props}
 		/>
 	),
-	AlertDialog: ({ children }: any) => <div>{children}</div>,
+	AlertDialog: ({ open, children }: any) => (open ? <div data-testid="alert-dialog">{children}</div> : null),
 	AlertDialogContent: ({ children }: any) => <div>{children}</div>,
 	AlertDialogTitle: ({ children }: any) => <div>{children}</div>,
 	AlertDialogDescription: ({ children }: any) => <div>{children}</div>,
@@ -170,7 +169,14 @@ vi.mock("@src/components/modes/ModesView", () => ({
 }))
 
 vi.mock("@src/components/mcp/McpView", () => ({
-	default: () => null,
+	default: ({ mcpEnabled, setMcpEnabled }: any) => (
+		<button
+			data-testid="mcp-enabled-toggle"
+			data-mcp-enabled={String(mcpEnabled)}
+			onClick={() => setMcpEnabled(!mcpEnabled)}>
+			Toggle MCP
+		</button>
+	),
 }))
 
 // Mock Tab components
@@ -280,6 +286,7 @@ describe("SettingsView - Unsaved Changes Detection", () => {
 		ttsEnabled: false,
 		ttsSpeed: 1.0,
 		soundVolume: 0.5,
+		telemetrySetting: "unset",
 		terminalOutputLineLimit: 500,
 		terminalOutputCharacterLimit: 50000,
 		terminalShellIntegrationTimeout: 3000,
@@ -324,17 +331,10 @@ describe("SettingsView - Unsaved Changes Detection", () => {
 		;(useExtensionState as any).mockReturnValue(defaultExtensionState)
 	})
 
-	// TODO: Fix underlying issue - dialog appears even when no user changes have been made
-	// This happens because some component is triggering setCachedStateField during initialization
-	// without properly marking it as a non-user action
-	it.skip("should not show unsaved changes when settings are automatically initialized", async () => {
+	it("should not show unsaved changes when settings are automatically initialized", async () => {
 		const onDone = vi.fn()
 
-		render(
-			<QueryClientProvider client={queryClient}>
-				<SettingsView onDone={onDone} />
-			</QueryClientProvider>,
-		)
+		renderWithExtensionState(<SettingsView onDone={onDone} />, { queryClient })
 
 		// Wait for the component to render
 		await waitFor(() => {
@@ -360,8 +360,7 @@ describe("SettingsView - Unsaved Changes Detection", () => {
 		expect(screen.queryByText("settings:unsavedChangesDialog.title")).not.toBeInTheDocument()
 	})
 
-	// TODO: Fix underlying issue - see above
-	it.skip("should not trigger unsaved changes for automatic model initialization", async () => {
+	it("should not trigger unsaved changes for automatic model initialization", async () => {
 		const onDone = vi.fn()
 
 		// Mock ApiOptions to simulate ModelPicker initialization
@@ -380,11 +379,7 @@ describe("SettingsView - Unsaved Changes Detection", () => {
 			return <div data-testid="api-options">ApiOptions with Init</div>
 		})
 
-		render(
-			<QueryClientProvider client={queryClient}>
-				<SettingsView onDone={onDone} />
-			</QueryClientProvider>,
-		)
+		renderWithExtensionState(<SettingsView onDone={onDone} />, { queryClient })
 
 		// Wait for the component to render and effects to run
 		await waitFor(() => {
@@ -431,11 +426,7 @@ describe("SettingsView - Unsaved Changes Detection", () => {
 		// Override the mock for this specific test
 		vi.mocked(ApiOptions).mockImplementation(ApiOptionsWithButton)
 
-		render(
-			<QueryClientProvider client={queryClient}>
-				<SettingsView onDone={onDone} />
-			</QueryClientProvider>,
-		)
+		renderWithExtensionState(<SettingsView onDone={onDone} />, { queryClient })
 
 		// Wait for the component to render
 		await waitFor(() => {
@@ -459,8 +450,7 @@ describe("SettingsView - Unsaved Changes Detection", () => {
 		expect(onDone).not.toHaveBeenCalled()
 	})
 
-	// TODO: Fix underlying issue - see above
-	it.skip("should handle initialization from undefined to value without triggering unsaved changes", async () => {
+	it("should handle initialization from undefined to value without triggering unsaved changes", async () => {
 		const onDone = vi.fn()
 
 		// Start with undefined apiModelId
@@ -473,11 +463,7 @@ describe("SettingsView - Unsaved Changes Detection", () => {
 		}
 		;(useExtensionState as any).mockReturnValue(stateWithUndefined)
 
-		render(
-			<QueryClientProvider client={queryClient}>
-				<SettingsView onDone={onDone} />
-			</QueryClientProvider>,
-		)
+		renderWithExtensionState(<SettingsView onDone={onDone} />, { queryClient })
 
 		// Wait for initialization
 		await waitFor(() => {
@@ -503,8 +489,7 @@ describe("SettingsView - Unsaved Changes Detection", () => {
 		expect(screen.queryByText("settings:unsavedChangesDialog.title")).not.toBeInTheDocument()
 	})
 
-	// TODO: Fix underlying issue - see above
-	it.skip("should handle initialization from null to value without triggering unsaved changes", async () => {
+	it("should handle initialization from null to value without triggering unsaved changes", async () => {
 		const onDone = vi.fn()
 
 		// Start with null apiModelId
@@ -517,11 +502,7 @@ describe("SettingsView - Unsaved Changes Detection", () => {
 		}
 		;(useExtensionState as any).mockReturnValue(stateWithNull)
 
-		render(
-			<QueryClientProvider client={queryClient}>
-				<SettingsView onDone={onDone} />
-			</QueryClientProvider>,
-		)
+		renderWithExtensionState(<SettingsView onDone={onDone} />, { queryClient })
 
 		// Wait for initialization
 		await waitFor(() => {
@@ -547,8 +528,7 @@ describe("SettingsView - Unsaved Changes Detection", () => {
 		expect(screen.queryByText("settings:unsavedChangesDialog.title")).not.toBeInTheDocument()
 	})
 
-	// TODO: Fix underlying issue - see above
-	it.skip("should not trigger changes when ApiOptions syncs model IDs during mount", async () => {
+	it("should not trigger changes when ApiOptions syncs model IDs during mount", async () => {
 		const onDone = vi.fn()
 
 		// This specifically tests the bug we fixed where ApiOptions' useEffect
@@ -572,11 +552,7 @@ describe("SettingsView - Unsaved Changes Detection", () => {
 			return <div data-testid="api-options">ApiOptions</div>
 		})
 
-		render(
-			<QueryClientProvider client={queryClient}>
-				<SettingsView onDone={onDone} />
-			</QueryClientProvider>,
-		)
+		renderWithExtensionState(<SettingsView onDone={onDone} />, { queryClient })
 
 		// Wait for component to fully mount and ApiOptions effect to run
 		await waitFor(() => {
@@ -601,5 +577,136 @@ describe("SettingsView - Unsaved Changes Detection", () => {
 
 		// No dialog should appear
 		expect(screen.queryByText("settings:unsavedChangesDialog.title")).not.toBeInTheDocument()
+	})
+
+	it("buffers MCP enablement until Save", async () => {
+		renderWithExtensionState(<SettingsView onDone={vi.fn()} targetSection="mcp" />, { queryClient })
+
+		const toggle = await screen.findByTestId("mcp-enabled-toggle")
+		fireEvent.click(toggle)
+
+		await waitFor(() => expect(toggle).toHaveAttribute("data-mcp-enabled", "true"))
+		expect(postMessage).not.toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: "updateSettings",
+				updatedSettings: expect.objectContaining({ mcpEnabled: true }),
+			}),
+		)
+
+		await waitFor(() => expect(screen.getByTestId("save-button")).toBeEnabled())
+		fireEvent.click(screen.getByTestId("save-button"))
+
+		expect(postMessage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: "updateSettings",
+				updatedSettings: expect.objectContaining({ mcpEnabled: true }),
+			}),
+		)
+	})
+
+	it("buffers and saves the complete NanoGPT provider configuration from cached state", async () => {
+		const liveApiConfiguration = {
+			apiProvider: "nanogpt" as const,
+			nanoGptApiKey: "original-key",
+			nanoGptModelId: "openai/original",
+			nanoGptRoutingPreference: "auto" as const,
+		}
+		;(useExtensionState as ReturnType<typeof vi.fn>).mockReturnValue({
+			...defaultExtensionState,
+			apiConfiguration: liveApiConfiguration,
+		})
+		vi.mocked(ApiOptions).mockImplementation(({ apiConfiguration, setApiConfigurationField }) => (
+			<div>
+				<input
+					data-testid="cached-nanogpt-key"
+					value={apiConfiguration.nanoGptApiKey ?? ""}
+					onChange={(event) => setApiConfigurationField("nanoGptApiKey", event.target.value)}
+				/>
+				<input
+					data-testid="cached-nanogpt-model"
+					value={apiConfiguration.nanoGptModelId ?? ""}
+					onChange={(event) => setApiConfigurationField("nanoGptModelId", event.target.value)}
+				/>
+				<select
+					data-testid="cached-nanogpt-routing"
+					value={apiConfiguration.nanoGptRoutingPreference ?? "auto"}
+					onChange={(event) =>
+						setApiConfigurationField(
+							"nanoGptRoutingPreference",
+							event.target.value as
+								| "auto"
+								| "fast"
+								| "cheap"
+								| "latency"
+								| "throughput"
+								| "tools"
+								| "caching",
+						)
+					}>
+					<option value="auto">Automatic</option>
+					<option value="tools">Tool-capable</option>
+				</select>
+			</div>
+		))
+
+		renderWithExtensionState(<SettingsView onDone={vi.fn()} />, { queryClient })
+
+		expect(await screen.findByTestId("cached-nanogpt-key")).toHaveValue("original-key")
+		expect(screen.getByTestId("cached-nanogpt-model")).toHaveValue("openai/original")
+		expect(screen.getByTestId("cached-nanogpt-routing")).toHaveValue("auto")
+
+		fireEvent.change(screen.getByTestId("cached-nanogpt-key"), { target: { value: "unsaved-key" } })
+		fireEvent.change(screen.getByTestId("cached-nanogpt-model"), { target: { value: "openai/next" } })
+		fireEvent.change(screen.getByTestId("cached-nanogpt-routing"), { target: { value: "tools" } })
+
+		expect(liveApiConfiguration).toEqual({
+			apiProvider: "nanogpt",
+			nanoGptApiKey: "original-key",
+			nanoGptModelId: "openai/original",
+			nanoGptRoutingPreference: "auto",
+		})
+		expect(postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "upsertApiConfiguration" }))
+
+		fireEvent.click(screen.getByTestId("save-button"))
+
+		expect(postMessage).toHaveBeenCalledWith({
+			type: "upsertApiConfiguration",
+			text: "default",
+			apiConfiguration: {
+				apiProvider: "nanogpt",
+				nanoGptApiKey: "unsaved-key",
+				nanoGptModelId: "openai/next",
+				nanoGptRoutingPreference: "tools",
+			},
+		})
+	})
+
+	it("discards NanoGPT cached edits and restores the extension values", async () => {
+		const onDone = vi.fn()
+		;(useExtensionState as ReturnType<typeof vi.fn>).mockReturnValue({
+			...defaultExtensionState,
+			apiConfiguration: {
+				apiProvider: "nanogpt",
+				nanoGptApiKey: "saved-key",
+				nanoGptModelId: "openai/saved",
+				nanoGptRoutingPreference: "cheap",
+			},
+		})
+		vi.mocked(ApiOptions).mockImplementation(({ apiConfiguration, setApiConfigurationField }) => (
+			<input
+				data-testid="cached-nanogpt-key"
+				value={apiConfiguration.nanoGptApiKey ?? ""}
+				onChange={(event) => setApiConfigurationField("nanoGptApiKey", event.target.value)}
+			/>
+		))
+
+		renderWithExtensionState(<SettingsView onDone={onDone} />, { queryClient })
+		fireEvent.change(await screen.findByTestId("cached-nanogpt-key"), { target: { value: "discard-me" } })
+		fireEvent.click(screen.getByText("settings:common.done"))
+		fireEvent.click(await screen.findByText("settings:unsavedChangesDialog.discardButton"))
+
+		await waitFor(() => expect(screen.getByTestId("cached-nanogpt-key")).toHaveValue("saved-key"))
+		expect(onDone).toHaveBeenCalledOnce()
+		expect(postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "upsertApiConfiguration" }))
 	})
 })

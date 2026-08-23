@@ -7,6 +7,7 @@
 
 import * as vscode from "vscode"
 import * as path from "path"
+import * as os from "os"
 
 import type {
 	WorktreeResult,
@@ -18,7 +19,6 @@ import type {
 import { worktreeService, worktreeIncludeService, type CopyProgressCallback } from "@roo-code/core"
 
 import type { ClineProvider } from "../ClineProvider"
-import { getGlobalRooDirectory } from "../../../services/roo-config"
 
 /**
  * Generate a random alphanumeric suffix for branch/folder names.
@@ -226,11 +226,11 @@ export async function handleGetWorktreeDefaults(provider: ClineProvider): Promis
 	const workspaceFolders = vscode.workspace.workspaceFolders
 	const projectName = workspaceFolders?.[0]?.name || "project"
 
-	const dotRooPath = getGlobalRooDirectory()
+	const dotRooPath = path.join(os.homedir(), ".roo")
 	const suggestedPath = path.join(dotRooPath, "worktrees", `${projectName}-${suffix}`)
 
 	return {
-		suggestedBranch: `worktree/lightcoder-${suffix}`,
+		suggestedBranch: `worktree/roo-${suffix}`,
 		suggestedPath,
 	}
 }

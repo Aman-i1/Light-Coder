@@ -5,10 +5,9 @@ import {
 	ChevronDown,
 	HardDriveDownload,
 	HardDriveUpload,
-	FoldVertical,
+	ChevronsDownUp,
 	ArrowLeft,
-	ArrowUp,
-	ArrowDown,
+	ArrowRight,
 } from "lucide-react"
 import prettyBytes from "pretty-bytes"
 
@@ -24,7 +23,6 @@ import { useSelectedModel } from "@/components/ui/hooks/useSelectedModel"
 import { vscode } from "@src/utils/vscode"
 
 import Thumbnails from "../common/Thumbnails"
-
 import { TaskActions } from "./TaskActions"
 import { ContextWindowProgress } from "./ContextWindowProgress"
 import { Mention } from "./Mention"
@@ -85,12 +83,13 @@ const TaskHeader = ({
 				: 0,
 		[model, modelId, apiConfiguration],
 	)
-	const reservedForOutput = maxTokens || 0
+	// vscode-lm reports maxTokens: -1 (unlimited); a negative reserve must not distort the window math.
+	const reservedForOutput = maxTokens && maxTokens > 0 ? maxTokens : 0
 
 	const condenseButton = (
 		<LucideIconButton
 			title={t("chat:task.condenseContext")}
-			icon={FoldVertical}
+			icon={ChevronsDownUp}
 			disabled={buttonsDisabled}
 			onClick={() => currentTaskItem && handleCondenseContext(currentTaskItem.id)}
 		/>
@@ -107,6 +106,15 @@ const TaskHeader = ({
 		}
 	}
 
+	// Is this task itself a delegated parent still waiting on a subtask? See #559.
+	const awaitingChildId = currentTaskItem?.status === "delegated" ? currentTaskItem.awaitingChildId : undefined
+
+	const handleGoToSubtask = () => {
+		if (awaitingChildId) {
+			vscode.postMessage({ type: "showTaskWithId", text: awaitingChildId })
+		}
+	}
+
 	return (
 		<div className="group pt-2 pb-0 px-3">
 			{isSubtask && (
@@ -118,6 +126,19 @@ const TaskHeader = ({
 						className="flex items-center gap-1.5 text-xs text-vscode-descriptionForeground hover:text-vscode-foreground">
 						<ArrowLeft className="size-3" />
 						{t("chat:task.backToParentTask")}
+					</Button>
+				</div>
+			)}
+			{awaitingChildId && (
+				<div className="mb-2" onClick={(e) => e.stopPropagation()}>
+					<Button
+						variant="ghost"
+						size="sm"
+						onClick={handleGoToSubtask}
+						className="flex items-center gap-1.5 text-xs text-vscode-descriptionForeground hover:text-vscode-foreground">
+						<span className="codicon codicon-sync text-[11px]" />
+						{t("chat:task.waitingOnSubtask")}
+						<ArrowRight className="size-3" />
 					</Button>
 				</div>
 			)}
@@ -140,7 +161,6 @@ const TaskHeader = ({
 						e.target instanceof Element &&
 						(e.target.closest("button") ||
 							e.target.closest('[role="button"]') ||
-							e.target.closest(".share-button") ||
 							e.target.closest("[data-radix-popper-content-wrapper]") ||
 							e.target.closest("img") ||
 							e.target.tagName === "IMG")
@@ -284,6 +304,16 @@ const TaskHeader = ({
 								</>
 							)}
 						</div>
+						<div
+							className="flex items-center gap-1 ml-8 w-60 min-w-[120px] shrink"
+							onClick={(e) => e.stopPropagation()}>
+							<ContextWindowProgress
+								contextWindow={contextWindow}
+								contextTokens={contextTokens || 0}
+								maxTokens={maxTokens ?? undefined}
+							/>
+							{condenseButton}
+						</div>
 					</div>
 				)}
 				{/* Expanded state: Show task text and images */}
@@ -324,7 +354,7 @@ const TaskHeader = ({
 													<ContextWindowProgress
 														contextWindow={contextWindow}
 														contextTokens={contextTokens || 0}
-														maxTokens={maxTokens || undefined}
+														maxTokens={maxTokens ?? undefined}
 													/>
 													{condenseButton}
 												</div>
@@ -337,18 +367,12 @@ const TaskHeader = ({
 											{t("chat:task.tokens")}
 										</th>
 										<td className="font-light align-top">
-											<div className="flex items-center gap-2 flex-wrap">
+											<div className="flex items-center gap-1 flex-wrap">
 												{typeof tokensIn === "number" && tokensIn > 0 && (
-													<span className="flex items-center gap-0.5">
-														<ArrowUp className="size-2.5 shrink-0" aria-hidden="true" />
-														{formatLargeNumber(tokensIn)}
-													</span>
+													<span>↑ {formatLargeNumber(tokensIn)}</span>
 												)}
 												{typeof tokensOut === "number" && tokensOut > 0 && (
-													<span className="flex items-center gap-0.5">
-														<ArrowDown className="size-2.5 shrink-0" aria-hidden="true" />
-														{formatLargeNumber(tokensOut)}
-													</span>
+													<span>↓ {formatLargeNumber(tokensOut)}</span>
 												)}
 											</div>
 										</td>

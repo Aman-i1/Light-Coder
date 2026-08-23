@@ -51,14 +51,14 @@ vi.mock("../../../../services/roo-config", () => ({
 
 import { loadRuleFiles, addCustomInstructions } from "../custom-instructions"
 
-describe("custom-instructions global .lightcoder support", () => {
+describe("custom-instructions global .roo support", () => {
 	const mockCwd = "/mock/project"
 	const mockHomeDir = "/mock/home"
 	const globalRooDir = path.join(mockHomeDir, ".roo")
 	const projectRooDir = path.join(mockCwd, ".roo")
 
 	beforeEach(() => {
-		vi.clearAllMocks()
+		vi.resetAllMocks()
 		mockHomedir.mockReturnValue(mockHomeDir)
 		mockGetRooDirectoriesForCwd.mockReturnValue([globalRooDir, projectRooDir])
 		// getAllRooDirectoriesForCwd is now async and returns the same directories by default
@@ -173,30 +173,14 @@ describe("custom-instructions global .lightcoder support", () => {
 			expect(globalIndex).toBeLessThan(projectIndex)
 		})
 
-		it("should fall back to the flat .lightcoderrules file when no rules directories exist", async () => {
+		it("should fall back to legacy .roorules file when no .roo/rules directories exist", async () => {
 			// Mock directory existence - neither exist
 			mockStat
 				.mockRejectedValueOnce(new Error("ENOENT")) // global rules dir doesn't exist
 				.mockRejectedValueOnce(new Error("ENOENT")) // project rules dir doesn't exist
 
-			// Mock flat file reading
-			mockReadFile.mockResolvedValueOnce("flat rule content")
-
-			const result = await loadRuleFiles(mockCwd)
-
-			expect(result).toContain("# Rules from .lightcoderrules:")
-			expect(result).toContain("flat rule content")
-		})
-
-		it("should fall back to a legacy .roorules file when .lightcoderrules is absent", async () => {
-			// Mock directory existence - neither exist
-			mockStat
-				.mockRejectedValueOnce(new Error("ENOENT")) // global rules dir doesn't exist
-				.mockRejectedValueOnce(new Error("ENOENT")) // project rules dir doesn't exist
-
-			mockReadFile
-				.mockResolvedValueOnce("") // .lightcoderrules is absent
-				.mockResolvedValueOnce("legacy rule content") // .roorules still there from Roo Code
+			// Mock legacy file reading
+			mockReadFile.mockResolvedValueOnce("legacy rule content")
 
 			const result = await loadRuleFiles(mockCwd)
 
@@ -214,7 +198,6 @@ describe("custom-instructions global .lightcoder support", () => {
 			// The safeReadFile function catches ENOENT errors and returns empty string
 			// So we don't need to mock rejections, just empty responses
 			mockReadFile
-				.mockResolvedValueOnce("") // .lightcoderrules returns empty (simulating ENOENT caught by safeReadFile)
 				.mockResolvedValueOnce("") // .roorules returns empty (simulating ENOENT caught by safeReadFile)
 				.mockResolvedValueOnce("") // .clinerules returns empty (simulating ENOENT caught by safeReadFile)
 
@@ -271,7 +254,7 @@ describe("custom-instructions global .lightcoder support", () => {
 			expect(result).toContain("project mode rule content")
 		})
 
-		it("should fall back to flat mode-specific files when no mode directories exist", async () => {
+		it("should fall back to legacy mode-specific files when no mode directories exist", async () => {
 			const mode = "code"
 
 			// Mock directory existence - mode-specific dirs don't exist
@@ -281,18 +264,15 @@ describe("custom-instructions global .lightcoder support", () => {
 				.mockRejectedValueOnce(new Error("ENOENT")) // global rules dir doesn't exist
 				.mockRejectedValueOnce(new Error("ENOENT")) // project rules dir doesn't exist
 
-			// Mock legacy mode file reading
-			mockReadFile
-				.mockResolvedValueOnce("flat mode rule content") // .lightcoderrules-code
-				.mockResolvedValueOnce("") // AGENTS.md file (empty)
-				.mockResolvedValueOnce("") // generic .lightcoderrules (empty)
-				.mockResolvedValueOnce("") // generic .roorules (empty)
-				.mockResolvedValueOnce("") // generic .clinerules (empty)
+			// Mock legacy mode file reading by path so optional file checks cannot affect ordering.
+			mockReadFile.mockImplementation(async (filePath: string) =>
+				filePath.endsWith(".roorules-code") ? "legacy mode rule content" : "",
+			)
 
 			const result = await addCustomInstructions("", "", mockCwd, mode)
 
-			expect(result).toContain("# Rules from .lightcoderrules-code:")
-			expect(result).toContain("flat mode rule content")
+			expect(result).toContain("# Rules from .roorules-code:")
+			expect(result).toContain("legacy mode rule content")
 		})
 	})
 })

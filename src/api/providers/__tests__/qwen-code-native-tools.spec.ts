@@ -9,18 +9,22 @@ vi.mock("node:fs", () => ({
 }))
 
 const mockCreate = vi.fn()
+import { asyncStreamFrom, collectStream } from "../../../test-utils/stream"
+import { clearAllMocks } from "../../../test-utils/reset"
 vi.mock("openai", () => {
 	return {
 		__esModule: true,
-		default: vi.fn().mockImplementation(() => ({
-			apiKey: "test-key",
-			baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-			chat: {
-				completions: {
-					create: mockCreate,
+		default: vi.fn().mockImplementation(function () {
+			return {
+				apiKey: "test-key",
+				baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+				chat: {
+					completions: {
+						create: mockCreate,
+					},
 				},
-			},
-		})),
+			}
+		}),
 	}
 })
 
@@ -51,7 +55,7 @@ describe("QwenCodeHandler Native Tools", () => {
 	]
 
 	beforeEach(() => {
-		vi.clearAllMocks()
+		clearAllMocks()
 
 		// Mock credentials file
 		const mockCredentials = {
@@ -75,13 +79,9 @@ describe("QwenCodeHandler Native Tools", () => {
 
 	describe("Native Tool Calling Support", () => {
 		it("should include tools in request when model supports native tools and tools are provided", async () => {
-			mockCreate.mockImplementationOnce(() => ({
-				[Symbol.asyncIterator]: async function* () {
-					yield {
-						choices: [{ delta: { content: "Test response" } }],
-					}
-				},
-			}))
+			mockCreate.mockImplementationOnce(() =>
+				asyncStreamFrom([{ choices: [{ delta: { content: "Test response" } }] }]),
+			)
 
 			const stream = handler.createMessage("test prompt", [], {
 				taskId: "test-task-id",
@@ -105,13 +105,9 @@ describe("QwenCodeHandler Native Tools", () => {
 		})
 
 		it("should include tool_choice when provided", async () => {
-			mockCreate.mockImplementationOnce(() => ({
-				[Symbol.asyncIterator]: async function* () {
-					yield {
-						choices: [{ delta: { content: "Test response" } }],
-					}
-				},
-			}))
+			mockCreate.mockImplementationOnce(() =>
+				asyncStreamFrom([{ choices: [{ delta: { content: "Test response" } }] }]),
+			)
 
 			const stream = handler.createMessage("test prompt", [], {
 				taskId: "test-task-id",
@@ -128,13 +124,9 @@ describe("QwenCodeHandler Native Tools", () => {
 		})
 
 		it("should always include tools and tool_choice (tools are guaranteed to be present after ALWAYS_AVAILABLE_TOOLS)", async () => {
-			mockCreate.mockImplementationOnce(() => ({
-				[Symbol.asyncIterator]: async function* () {
-					yield {
-						choices: [{ delta: { content: "Test response" } }],
-					}
-				},
-			}))
+			mockCreate.mockImplementationOnce(() =>
+				asyncStreamFrom([{ choices: [{ delta: { content: "Test response" } }] }]),
+			)
 
 			const stream = handler.createMessage("test prompt", [], {
 				taskId: "test-task-id",
@@ -149,9 +141,9 @@ describe("QwenCodeHandler Native Tools", () => {
 		})
 
 		it("should yield tool_call_partial chunks during streaming", async () => {
-			mockCreate.mockImplementationOnce(() => ({
-				[Symbol.asyncIterator]: async function* () {
-					yield {
+			mockCreate.mockImplementationOnce(() =>
+				asyncStreamFrom([
+					{
 						choices: [
 							{
 								delta: {
@@ -168,8 +160,8 @@ describe("QwenCodeHandler Native Tools", () => {
 								},
 							},
 						],
-					}
-					yield {
+					},
+					{
 						choices: [
 							{
 								delta: {
@@ -184,19 +176,16 @@ describe("QwenCodeHandler Native Tools", () => {
 								},
 							},
 						],
-					}
-				},
-			}))
+					},
+				]),
+			)
 
 			const stream = handler.createMessage("test prompt", [], {
 				taskId: "test-task-id",
 				tools: testTools,
 			})
 
-			const chunks = []
-			for await (const chunk of stream) {
-				chunks.push(chunk)
-			}
+			const chunks = await collectStream(stream)
 
 			expect(chunks).toContainEqual({
 				type: "tool_call_partial",
@@ -216,13 +205,9 @@ describe("QwenCodeHandler Native Tools", () => {
 		})
 
 		it("should set parallel_tool_calls based on metadata", async () => {
-			mockCreate.mockImplementationOnce(() => ({
-				[Symbol.asyncIterator]: async function* () {
-					yield {
-						choices: [{ delta: { content: "Test response" } }],
-					}
-				},
-			}))
+			mockCreate.mockImplementationOnce(() =>
+				asyncStreamFrom([{ choices: [{ delta: { content: "Test response" } }] }]),
+			)
 
 			const stream = handler.createMessage("test prompt", [], {
 				taskId: "test-task-id",
@@ -239,9 +224,9 @@ describe("QwenCodeHandler Native Tools", () => {
 		})
 
 		it("should yield tool_call_end events when finish_reason is tool_calls", async () => {
-			mockCreate.mockImplementationOnce(() => ({
-				[Symbol.asyncIterator]: async function* () {
-					yield {
+			mockCreate.mockImplementationOnce(() =>
+				asyncStreamFrom([
+					{
 						choices: [
 							{
 								delta: {
@@ -258,8 +243,8 @@ describe("QwenCodeHandler Native Tools", () => {
 								},
 							},
 						],
-					}
-					yield {
+					},
+					{
 						choices: [
 							{
 								delta: {},
@@ -267,9 +252,9 @@ describe("QwenCodeHandler Native Tools", () => {
 							},
 						],
 						usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-					}
-				},
-			}))
+					},
+				]),
+			)
 
 			const stream = handler.createMessage("test prompt", [], {
 				taskId: "test-task-id",
@@ -300,10 +285,73 @@ describe("QwenCodeHandler Native Tools", () => {
 			expect(endChunks[0].id).toBe("call_qwen_test")
 		})
 
+		it("streams reasoning chunks from delta.reasoning_content", async () => {
+			mockCreate.mockImplementationOnce(() =>
+				asyncStreamFrom([
+					{ choices: [{ delta: { reasoning_content: "thinking..." }, index: 0 }] },
+					{ choices: [{ delta: { content: "answer" }, index: 0 }] },
+					{
+						choices: [{ delta: {}, index: 0 }],
+						usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+					},
+				]),
+			)
+
+			const stream = handler.createMessage("test prompt", [])
+			const chunks = await collectStream(stream)
+
+			expect(chunks).toContainEqual({ type: "reasoning", text: "thinking..." })
+		})
+
+		it("falls back to delta.reasoning when reasoning_content is absent", async () => {
+			mockCreate.mockImplementationOnce(() =>
+				asyncStreamFrom([
+					{ choices: [{ delta: { reasoning: "router-style thought" }, index: 0 }] },
+					{
+						choices: [{ delta: {}, index: 0 }],
+						usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+					},
+				]),
+			)
+
+			const stream = handler.createMessage("test prompt", [])
+			const chunks = await collectStream(stream)
+
+			expect(chunks).toContainEqual({ type: "reasoning", text: "router-style thought" })
+		})
+
+		it("prefers delta.reasoning_content over delta.reasoning when both are present", async () => {
+			mockCreate.mockImplementationOnce(() =>
+				asyncStreamFrom([
+					{
+						choices: [
+							{
+								delta: {
+									reasoning_content: "primary thought",
+									reasoning: "fallback thought",
+								},
+								index: 0,
+							},
+						],
+					},
+					{
+						choices: [{ delta: {}, index: 0 }],
+						usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+					},
+				]),
+			)
+
+			const stream = handler.createMessage("test prompt", [])
+			const chunks = await collectStream(stream)
+
+			const reasoningChunks = chunks.filter((chunk) => chunk.type === "reasoning")
+			expect(reasoningChunks).toEqual([{ type: "reasoning", text: "primary thought" }])
+		})
+
 		it("should preserve thinking block handling alongside tool calls", async () => {
-			mockCreate.mockImplementationOnce(() => ({
-				[Symbol.asyncIterator]: async function* () {
-					yield {
+			mockCreate.mockImplementationOnce(() =>
+				asyncStreamFrom([
+					{
 						choices: [
 							{
 								delta: {
@@ -311,8 +359,8 @@ describe("QwenCodeHandler Native Tools", () => {
 								},
 							},
 						],
-					}
-					yield {
+					},
+					{
 						choices: [
 							{
 								delta: {
@@ -329,17 +377,17 @@ describe("QwenCodeHandler Native Tools", () => {
 								},
 							},
 						],
-					}
-					yield {
+					},
+					{
 						choices: [
 							{
 								delta: {},
 								finish_reason: "tool_calls",
 							},
 						],
-					}
-				},
-			}))
+					},
+				]),
+			)
 
 			const stream = handler.createMessage("test prompt", [], {
 				taskId: "test-task-id",

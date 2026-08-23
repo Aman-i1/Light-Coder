@@ -1,6 +1,7 @@
 import React from "react"
 
 import { render, screen } from "@/utils/test-utils"
+import { EXTERNAL_LINKS } from "@/constants/externalLinks"
 
 import Announcement from "../Announcement"
 
@@ -12,7 +13,7 @@ vi.mock("@src/utils/vscode", () => ({
 
 vi.mock("@roo/package", () => ({
 	Package: {
-		version: "3.53.0",
+		version: "3.78.0",
 	},
 }))
 
@@ -26,13 +27,8 @@ vi.mock("@vscode/webview-ui-toolkit/react", () => ({
 
 vi.mock("react-i18next", () => ({
 	Trans: ({ i18nKey, components }: { i18nKey: string; components?: Record<string, React.ReactElement> }) => {
-		if (i18nKey === "chat:announcement.intro") {
-			return (
-				<span>
-					Light Coder is an independent AI coding agent for VS Code, built on the open-source{" "}
-					{components?.rooCodeLink && React.cloneElement(components.rooCodeLink, {}, "Roo Code")} project.
-				</span>
-			)
+		if (i18nKey === "chat:announcement.support" && components?.githubLink) {
+			return React.cloneElement(components.githubLink, undefined, "GitHub")
 		}
 
 		return <span>{i18nKey}</span>
@@ -43,14 +39,18 @@ vi.mock("@src/i18n/TranslationContext", () => ({
 	useAppTranslation: () => ({
 		t: (key: string, options?: { version?: string }) => {
 			const translations: Record<string, string> = {
-				"chat:announcement.title": `Light Coder ${options?.version ?? ""}`.trim(),
-				"chat:announcement.whatsNew": "What's new in this release:",
-				"chat:announcement.features.effort": "Reasoning effort in the chat box",
-				"chat:announcement.features.chatUi": "Claude Code-style transcript",
-				"chat:announcement.features.selfConfig": "Light Coder can configure itself",
-				"chat:announcement.features.capabilities": "Capability awareness",
-				"chat:announcement.features.localModels": "Local model presets",
-				"chat:announcement.signoff": "Happy coding!",
+				"chat:announcement.release.heading": "What's New:",
+				"chat:announcement.release.highlight1":
+					"Three major new models have arrived - use the brand-new Gemini 3.7 Flash, GLM 5.3, and Qwen3.8 Max models, plus updated DeepSeek V4 reasoning, pricing, and provider coverage.",
+				"chat:announcement.release.highlight2":
+					"Connect to NanoGPT - use dynamic model discovery, streaming and prompt completions, and routing preferences for speed, price, latency, throughput, tool support, and caching.",
+				"chat:announcement.release.highlight3":
+					"More reliable providers and tasks - fixes improve Azure OpenAI endpoint setup, Kimi Code output limits, task-history title preservation, and Zoo settings import/export.",
+				"chat:announcement.handoff.heading": "The Roo Code plugin is not going away.",
+			}
+
+			if (key === "chat:announcement.title" || key === "chat:announcement.finalRelease.title") {
+				return `Zoo Code ${options?.version ?? ""} Released`
 			}
 
 			return translations[key] ?? key
@@ -59,29 +59,36 @@ vi.mock("@src/i18n/TranslationContext", () => ({
 }))
 
 describe("Announcement", () => {
-	it("renders the Light Coder release announcement", () => {
+	it("renders the announcement title and highlights", () => {
 		render(<Announcement hideAnnouncement={vi.fn()} />)
 
-		expect(screen.getByText("Light Coder 3.53.0")).toBeInTheDocument()
-		expect(screen.getByText(/independent AI coding agent for VS Code/)).toBeInTheDocument()
-		expect(screen.getByText("What's new in this release:")).toBeInTheDocument()
-		expect(screen.getByText("Happy coding!")).toBeInTheDocument()
+		expect(screen.getByText("Zoo Code 3.78.0 Released")).toBeInTheDocument()
+		expect(
+			screen.getByText(
+				"Three major new models have arrived - use the brand-new Gemini 3.7 Flash, GLM 5.3, and Qwen3.8 Max models, plus updated DeepSeek V4 reasoning, pricing, and provider coverage.",
+			),
+		).toBeInTheDocument()
+		expect(
+			screen.getByText(
+				"Connect to NanoGPT - use dynamic model discovery, streaming and prompt completions, and routing preferences for speed, price, latency, throughput, tool support, and caching.",
+			),
+		).toBeInTheDocument()
+		expect(
+			screen.getByText(
+				"More reliable providers and tasks - fixes improve Azure OpenAI endpoint setup, Kimi Code output limits, task-history title preservation, and Zoo settings import/export.",
+			),
+		).toBeInTheDocument()
 	})
 
-	it("renders every feature bullet", () => {
+	it("renders exactly three release highlight bullets", () => {
 		render(<Announcement hideAnnouncement={vi.fn()} />)
 
-		expect(screen.getAllByRole("listitem")).toHaveLength(5)
-		expect(screen.getByText("Reasoning effort in the chat box")).toBeInTheDocument()
-		expect(screen.getByText("Local model presets")).toBeInTheDocument()
+		expect(screen.getAllByRole("listitem")).toHaveLength(3)
 	})
 
-	it("credits the upstream Roo Code project with a link", () => {
+	it("links support users to the Zoo Code GitHub repository", () => {
 		render(<Announcement hideAnnouncement={vi.fn()} />)
 
-		expect(screen.getByRole("link", { name: "Roo Code" })).toHaveAttribute(
-			"href",
-			"https://github.com/RooCodeInc/Roo-Code",
-		)
+		expect(screen.getByRole("link", { name: "GitHub" })).toHaveAttribute("href", EXTERNAL_LINKS.GITHUB_REPO)
 	})
 })

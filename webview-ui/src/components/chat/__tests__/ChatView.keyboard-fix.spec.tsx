@@ -1,10 +1,8 @@
 // npx vitest run src/components/chat/__tests__/ChatView.keyboard-fix.spec.tsx
 
 import React from "react"
-import { render, fireEvent } from "@/utils/test-utils"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { renderWithExtensionState, fireEvent } from "@/utils/test-utils"
 
-import { ExtensionStateContextProvider } from "@src/context/ExtensionStateContext"
 import { vscode } from "@src/utils/vscode"
 
 import ChatView, { ChatViewProps } from "../ChatView"
@@ -18,10 +16,43 @@ vi.mock("@src/utils/vscode", () => ({
 
 // Mock use-sound hook
 vi.mock("use-sound", () => ({
-	default: vi.fn(() => [vi.fn()]),
+	default: vi.fn().mockImplementation(() => {
+		return [vi.fn()]
+	}),
 }))
 
 // Mock components
+vi.mock("../ChatRow", () => ({
+	default: () => null,
+}))
+
+vi.mock("../AutoApproveMenu", () => ({
+	default: () => null,
+}))
+
+vi.mock("../../common/VersionIndicator", () => ({
+	default: () => null,
+}))
+
+vi.mock("@src/components/modals/Announcement", () => ({
+	default: () => null,
+}))
+
+vi.mock("@src/components/welcome/RooCloudCTA", () => ({
+	default: () => null,
+}))
+
+vi.mock("@src/components/welcome/RooTips", () => ({
+	default: () => null,
+}))
+
+vi.mock("@src/components/welcome/RooHero", () => ({
+	default: () => null,
+}))
+
+vi.mock("../common/TelemetryBanner", () => ({
+	default: () => null,
+}))
 
 // Mock i18n
 vi.mock("react-i18next", () => ({
@@ -71,6 +102,7 @@ const mockPostMessage = (state: any) => {
 				allowedCommands: [],
 				alwaysAllowExecute: false,
 				cloudIsAuthenticated: false,
+				telemetrySetting: "enabled",
 				mode: "code",
 				customModes: [],
 				...state,
@@ -86,16 +118,8 @@ const defaultProps: ChatViewProps = {
 	hideAnnouncement: () => {},
 }
 
-const queryClient = new QueryClient()
-
 const renderChatView = (props: Partial<ChatViewProps> = {}) => {
-	return render(
-		<ExtensionStateContextProvider>
-			<QueryClientProvider client={queryClient}>
-				<ChatView {...defaultProps} {...props} />
-			</QueryClientProvider>
-		</ExtensionStateContextProvider>,
-	)
+	return renderWithExtensionState(<ChatView {...defaultProps} {...props} />)
 }
 
 describe("ChatView - Keyboard Shortcut Fix for Dvorak", () => {

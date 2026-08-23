@@ -111,17 +111,6 @@ export type NativeToolArgs = {
 	generate_image: GenerateImageParams
 	run_slash_command: { command: string; args?: string }
 	skill: { skill: string; args?: string }
-	manage_config: {
-		action: string
-		server_name?: string | null
-		server_config?: string | null
-		scope?: string | null
-		skill_name?: string | null
-		skill_description?: string | null
-		skill_modes?: string | null
-		setting_key?: string | null
-		setting_value?: string | null
-	}
 	search_files: { path: string; regex: string; file_pattern?: string | null }
 	switch_mode: { mode_slug: string; reason: string }
 	update_todo_list: { todos: string }
@@ -152,7 +141,7 @@ export interface ToolUse<TName extends ToolName = ToolName> {
 	nativeArgs?: TName extends keyof NativeToolArgs ? NativeToolArgs[TName] : never
 	/**
 	 * Flag indicating whether the tool call used a legacy/deprecated format.
-	 * Used to monitor migration from old formats.
+	 * Used for telemetry tracking to monitor migration from old formats.
 	 */
 	usedLegacyFormat?: boolean
 }
@@ -299,9 +288,10 @@ export const TOOL_DISPLAY_NAMES: Record<ToolName, string> = {
 	update_todo_list: "update todo list",
 	run_slash_command: "run slash command",
 	skill: "load skill",
-	manage_config: "manage configuration",
 	generate_image: "generate images",
 	custom_tool: "use custom tools",
+	manage_config: "manage configuration",
+	invalid_tool_call: "invalid tool call",
 } as const
 
 // Define available tool groups.
@@ -334,7 +324,6 @@ export const ALWAYS_AVAILABLE_TOOLS: ToolName[] = [
 	"update_todo_list",
 	"run_slash_command",
 	"skill",
-	"manage_config",
 ] as const
 
 /**

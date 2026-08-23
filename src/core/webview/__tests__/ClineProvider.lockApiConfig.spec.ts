@@ -1,8 +1,10 @@
 // npx vitest run core/webview/__tests__/ClineProvider.lockApiConfig.spec.ts
 
 import * as vscode from "vscode"
+import { TelemetryService } from "@roo-code/telemetry"
 import { ClineProvider } from "../ClineProvider"
 import { ContextProxy } from "../../config/ContextProxy"
+import { providerIdentifiers } from "@roo-code/types/provider-identifiers"
 
 vi.mock("vscode", () => ({
 	ExtensionContext: vi.fn(),
@@ -30,9 +32,11 @@ vi.mock("vscode", () => ({
 			get: vi.fn().mockReturnValue([]),
 			update: vi.fn(),
 		}),
-		onDidChangeConfiguration: vi.fn().mockImplementation(() => ({
-			dispose: vi.fn(),
-		})),
+		onDidChangeConfiguration: vi.fn().mockImplementation(() => {
+			return {
+				dispose: vi.fn(),
+			}
+		}),
 		onDidSaveTextDocument: vi.fn(() => ({ dispose: vi.fn() })),
 		onDidChangeTextDocument: vi.fn(() => ({ dispose: vi.fn() })),
 		onDidOpenTextDocument: vi.fn(() => ({ dispose: vi.fn() })),
@@ -52,26 +56,28 @@ vi.mock("vscode", () => ({
 }))
 
 vi.mock("../../task/Task", () => ({
-	Task: vi.fn().mockImplementation((options) => ({
-		taskId: options.taskId || "test-task-id",
-		saveClineMessages: vi.fn(),
-		clineMessages: [],
-		apiConversationHistory: [],
-		overwriteClineMessages: vi.fn(),
-		overwriteApiConversationHistory: vi.fn(),
-		abortTask: vi.fn(),
-		handleWebviewAskResponse: vi.fn(),
-		getTaskNumber: vi.fn().mockReturnValue(0),
-		setTaskNumber: vi.fn(),
-		setParentTask: vi.fn(),
-		setRootTask: vi.fn(),
-		emit: vi.fn(),
-		parentTask: options.parentTask,
-		updateApiConfiguration: vi.fn(),
-		setTaskApiConfigName: vi.fn(),
-		_taskApiConfigName: options.historyItem?.apiConfigName,
-		taskApiConfigName: options.historyItem?.apiConfigName,
-	})),
+	Task: vi.fn().mockImplementation(function (options) {
+		return {
+			taskId: options.taskId || "test-task-id",
+			saveClineMessages: vi.fn(),
+			clineMessages: [],
+			apiConversationHistory: [],
+			overwriteClineMessages: vi.fn(),
+			overwriteApiConversationHistory: vi.fn(),
+			abortTask: vi.fn(),
+			handleWebviewAskResponse: vi.fn(),
+			getTaskNumber: vi.fn().mockReturnValue(0),
+			setTaskNumber: vi.fn(),
+			setParentTask: vi.fn(),
+			setRootTask: vi.fn(),
+			emit: vi.fn(),
+			parentTask: options.parentTask,
+			updateApiConfiguration: vi.fn(),
+			setTaskApiConfigName: vi.fn(),
+			_taskApiConfigName: options.historyItem?.apiConfigName,
+			taskApiConfigName: options.historyItem?.apiConfigName,
+		}
+	}),
 }))
 
 vi.mock("../../prompts/sections/custom-instructions")
@@ -87,17 +93,33 @@ vi.mock("../../../api", () => ({
 }))
 
 vi.mock("../../../integrations/workspace/WorkspaceTracker", () => ({
-	default: vi.fn().mockImplementation(() => ({
-		initializeFilePaths: vi.fn(),
-		dispose: vi.fn(),
-	})),
+	default: vi.fn().mockImplementation(function () {
+		return {
+			initializeFilePaths: vi.fn(),
+			dispose: vi.fn(),
+		}
+	}),
 }))
 
 vi.mock("../../diff/strategies/multi-search-replace", () => ({
-	MultiSearchReplaceDiffStrategy: vi.fn().mockImplementation(() => ({
-		getName: () => "test-strategy",
-		applyDiff: vi.fn(),
-	})),
+	MultiSearchReplaceDiffStrategy: vi.fn().mockImplementation(function () {
+		return {
+			getName: () => "test-strategy",
+			applyDiff: vi.fn(),
+		}
+	}),
+}))
+
+vi.mock("@roo-code/cloud", () => ({
+	CloudService: {
+		hasInstance: vi.fn().mockReturnValue(true),
+		get instance() {
+			return {
+				isAuthenticated: vi.fn().mockReturnValue(false),
+			}
+		},
+	},
+	getRooCodeApiUrl: vi.fn().mockReturnValue("https://app.roocode.com"),
 }))
 
 vi.mock("../../../shared/modes", () => {
@@ -187,6 +209,21 @@ vi.mock("fs/promises", () => ({
 	rmdir: vi.fn().mockResolvedValue(undefined),
 }))
 
+vi.mock("@roo-code/telemetry", () => ({
+	TelemetryService: {
+		hasInstance: vi.fn().mockReturnValue(true),
+		createInstance: vi.fn(),
+		get instance() {
+			return {
+				trackEvent: vi.fn(),
+				trackError: vi.fn(),
+				setProvider: vi.fn(),
+				captureModeSwitch: vi.fn(),
+			}
+		},
+	},
+}))
+
 describe("ClineProvider - Lock API Config Across Modes", () => {
 	let provider: ClineProvider
 	let mockContext: vscode.ExtensionContext
@@ -195,6 +232,10 @@ describe("ClineProvider - Lock API Config Across Modes", () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks()
+
+		if (!TelemetryService.hasInstance()) {
+			TelemetryService.createInstance([])
+		}
 
 		const globalState: Record<string, unknown> = {
 			mode: "code",
@@ -207,17 +248,23 @@ describe("ClineProvider - Lock API Config Across Modes", () => {
 
 		mockContext = {
 			extensionPath: "/test/path",
-			extensionUri: {} as vscode.Uri,
+			extensionUri: { fsPath: "/test/path" } as vscode.Uri,
 			globalState: {
-				get: vi.fn().mockImplementation((key: string) => globalState[key]),
+				get: vi.fn().mockImplementation((key: string) => {
+					return globalState[key]
+				}),
 				update: vi.fn().mockImplementation((key: string, value: unknown) => {
 					globalState[key] = value
 					return Promise.resolve()
 				}),
-				keys: vi.fn().mockImplementation(() => Object.keys(globalState)),
+				keys: vi.fn().mockImplementation(() => {
+					return Object.keys(globalState)
+				}),
 			},
 			secrets: {
-				get: vi.fn().mockImplementation((key: string) => secrets[key]),
+				get: vi.fn().mockImplementation((key: string) => {
+					return secrets[key]
+				}),
 				store: vi.fn().mockImplementation((key: string, value: string | undefined) => {
 					secrets[key] = value
 					return Promise.resolve()
@@ -235,7 +282,9 @@ describe("ClineProvider - Lock API Config Across Modes", () => {
 					workspaceState[key] = value
 					return Promise.resolve()
 				}),
-				keys: vi.fn().mockImplementation(() => Object.keys(workspaceState)),
+				keys: vi.fn().mockImplementation(() => {
+					return Object.keys(workspaceState)
+				}),
 			},
 			subscriptions: [],
 			extension: {
@@ -268,7 +317,9 @@ describe("ClineProvider - Lock API Config Across Modes", () => {
 				callback()
 				return { dispose: vi.fn() }
 			}),
-			onDidChangeVisibility: vi.fn().mockImplementation(() => ({ dispose: vi.fn() })),
+			onDidChangeVisibility: vi.fn().mockImplementation(() => {
+				return { dispose: vi.fn() }
+			}),
 		} as unknown as vscode.WebviewView
 
 		provider = new ClineProvider(mockContext, mockOutputChannel, "sidebar", new ContextProxy(mockContext))
@@ -294,11 +345,13 @@ describe("ClineProvider - Lock API Config Across Modes", () => {
 			const getModeConfigIdSpy = vi
 				.spyOn(provider.providerSettingsManager, "getModeConfigId")
 				.mockResolvedValue("architect-profile-id")
-			const listConfigSpy = vi
-				.spyOn(provider.providerSettingsManager, "listConfig")
-				.mockResolvedValue([
-					{ name: "architect-profile", id: "architect-profile-id", apiProvider: "anthropic" },
-				])
+			const listConfigSpy = vi.spyOn(provider.providerSettingsManager, "listConfig").mockResolvedValue([
+				{
+					name: "architect-profile",
+					id: "architect-profile-id",
+					apiProvider: providerIdentifiers.anthropic,
+				},
+			])
 			const activateProviderProfileSpy = vi
 				.spyOn(provider, "activateProviderProfile")
 				.mockResolvedValue(undefined)
@@ -317,21 +370,22 @@ describe("ClineProvider - Lock API Config Across Modes", () => {
 				.spyOn(provider.providerSettingsManager, "getModeConfigId")
 				.mockResolvedValue("architect-profile-id")
 			vi.spyOn(provider.providerSettingsManager, "listConfig").mockResolvedValue([
-				{ name: "architect-profile", id: "architect-profile-id", apiProvider: "anthropic" },
+				{ name: "architect-profile", id: "architect-profile-id", apiProvider: providerIdentifiers.anthropic },
 			])
 			vi.spyOn(provider.providerSettingsManager, "getProfile").mockResolvedValue({
 				name: "architect-profile",
-				apiProvider: "anthropic",
+				apiProvider: providerIdentifiers.anthropic,
 			})
 
-			const activateProviderProfileSpy = vi
-				.spyOn(provider, "activateProviderProfile")
-				.mockResolvedValue(undefined)
+			const activateProfileSpy = vi.spyOn(provider.providerSettingsManager, "activateProfile").mockResolvedValue({
+				name: "architect-profile",
+				apiProvider: providerIdentifiers.anthropic,
+			})
 
 			await provider.handleModeSwitch("architect")
 
 			expect(getModeConfigIdSpy).toHaveBeenCalledWith("architect")
-			expect(activateProviderProfileSpy).toHaveBeenCalledWith({ name: "architect-profile" })
+			expect(activateProfileSpy).toHaveBeenCalledWith({ name: "architect-profile" })
 		})
 	})
 })

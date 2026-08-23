@@ -13,6 +13,8 @@ import type { ModeConfig } from "@roo-code/types"
 import { fileExistsAtPath } from "../../../utils/fs"
 import { getWorkspacePath } from "../../../utils/path"
 import { GlobalFileNames } from "../../../shared/globalFileNames"
+import { clearAllMocks } from "../../../test-utils/reset"
+import { makeExtensionContext, makeUri } from "../../../test-utils/vscode"
 
 import { CustomModesManager } from "../CustomModesManager"
 
@@ -49,24 +51,15 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 	const mockStoragePath = `${path.sep}mock${path.sep}settings`
 	const mockSettingsPath = path.join(mockStoragePath, "settings", GlobalFileNames.customModes)
 	const mockWorkspacePath = path.resolve("/mock/workspace")
-	const mockRoomodes = path.join(mockWorkspacePath, ".lightcodermodes")
+	const mockRoomodes = path.join(mockWorkspacePath, ".roomodes")
 
 	beforeEach(() => {
 		mockOnUpdate = vi.fn()
-		mockContext = {
-			globalState: {
-				get: vi.fn(),
-				update: vi.fn(),
-				keys: vi.fn(() => []),
-				setKeysForSync: vi.fn(),
-			},
-			globalStorageUri: {
-				fsPath: mockStoragePath,
-			},
-		} as unknown as vscode.ExtensionContext
+		mockContext = makeExtensionContext({ globalStorageUri: makeUri(mockStoragePath) })
+		mockContext.globalState.setKeysForSync = vi.fn()
 
 		// mockWorkspacePath is now defined at the top level
-		mockWorkspaceFolders = [{ uri: { fsPath: mockWorkspacePath } }]
+		mockWorkspaceFolders = [{ uri: makeUri(mockWorkspacePath) }]
 		;(vscode.workspace as any).workspaceFolders = mockWorkspaceFolders
 		;(vscode.workspace.onDidSaveTextDocument as Mock).mockReturnValue({ dispose: vi.fn() })
 		;(getWorkspacePath as Mock).mockReturnValue(mockWorkspacePath)
@@ -90,7 +83,7 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 	})
 
 	afterEach(() => {
-		vi.clearAllMocks()
+		clearAllMocks()
 	})
 
 	describe("Export Path Calculation", () => {
@@ -226,8 +219,8 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 				],
 			})
 
-			let writtenFiles: Record<string, string> = {}
-			let createdDirs: string[] = []
+			const writtenFiles: Record<string, string> = {}
+			const createdDirs: string[] = []
 
 			;(fs.readFile as Mock).mockImplementation(async (path: string) => {
 				if (path === mockSettingsPath) {
@@ -249,19 +242,15 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 			expect(result.success).toBe(true)
 
 			// Verify files were written to the correct new slug folder
-			const rule1Path = Object.keys(writtenFiles).find(
-				(p) => p.includes("rule1.md") && !p.includes(".lightcodermodes"),
-			)
-			const rule2Path = Object.keys(writtenFiles).find(
-				(p) => p.includes("rule2.md") && !p.includes(".lightcodermodes"),
-			)
+			const rule1Path = Object.keys(writtenFiles).find((p) => p.includes("rule1.md") && !p.includes(".roomodes"))
+			const rule2Path = Object.keys(writtenFiles).find((p) => p.includes("rule2.md") && !p.includes(".roomodes"))
 
 			expect(rule1Path).toBeDefined()
 			expect(rule2Path).toBeDefined()
 
 			// Check that files are in rules-new-slug-name folder
-			expect(rule1Path).toContain(path.join(".lightcoder", "rules-new-slug-name", "rule1.md"))
-			expect(rule2Path).toContain(path.join(".lightcoder", "rules-new-slug-name", "subfolder", "rule2.md"))
+			expect(rule1Path).toContain(path.join(".roo", "rules-new-slug-name", "rule1.md"))
+			expect(rule2Path).toContain(path.join(".roo", "rules-new-slug-name", "subfolder", "rule2.md"))
 
 			// Verify directories were created with new slug
 			expect(createdDirs.some((dir) => dir.includes("rules-new-slug-name"))).toBe(true)
@@ -290,7 +279,7 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 				],
 			})
 
-			let writtenFiles: Record<string, string> = {}
+			const writtenFiles: Record<string, string> = {}
 
 			;(fs.readFile as Mock).mockImplementation(async (path: string) => {
 				if (path === mockSettingsPath) {
@@ -308,19 +297,15 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 			expect(result.success).toBe(true)
 
 			// Verify files were written to the NEW slug folder, not the old one
-			const rule1Path = Object.keys(writtenFiles).find(
-				(p) => p.includes("rule1.md") && !p.includes(".lightcodermodes"),
-			)
-			const rule2Path = Object.keys(writtenFiles).find(
-				(p) => p.includes("rule2.md") && !p.includes(".lightcodermodes"),
-			)
+			const rule1Path = Object.keys(writtenFiles).find((p) => p.includes("rule1.md") && !p.includes(".roomodes"))
+			const rule2Path = Object.keys(writtenFiles).find((p) => p.includes("rule2.md") && !p.includes(".roomodes"))
 
 			expect(rule1Path).toBeDefined()
 			expect(rule2Path).toBeDefined()
 
 			// Check that files are in rules-new-slug-name folder (not rules-old-slug)
-			expect(rule1Path).toContain(path.join(".lightcoder", "rules-new-slug-name", "rule1.md"))
-			expect(rule2Path).toContain(path.join(".lightcoder", "rules-new-slug-name", "subfolder", "rule2.md"))
+			expect(rule1Path).toContain(path.join(".roo", "rules-new-slug-name", "rule1.md"))
+			expect(rule2Path).toContain(path.join(".roo", "rules-new-slug-name", "subfolder", "rule2.md"))
 
 			// Ensure old slug folder was NOT created
 			expect(rule1Path).not.toContain("rules-old-slug")
@@ -354,7 +339,7 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 				],
 			})
 
-			let writtenFiles: Record<string, string> = {}
+			const writtenFiles: Record<string, string> = {}
 
 			;(fs.readFile as Mock).mockImplementation(async (path: string) => {
 				if (path === mockSettingsPath) {
@@ -376,9 +361,9 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 			const newFormatPath = Object.keys(writtenFiles).find((p) => p.includes("new-format.md"))
 			const nestedPath = Object.keys(writtenFiles).find((p) => p.includes(path.join("nested", "file.md")))
 
-			expect(oldFormatPath).toContain(path.join(".lightcoder", "rules-mixed-mode", "old-format.md"))
-			expect(newFormatPath).toContain(path.join(".lightcoder", "rules-mixed-mode", "new-format.md"))
-			expect(nestedPath).toContain(path.join(".lightcoder", "rules-mixed-mode", "nested", "file.md"))
+			expect(oldFormatPath).toContain(path.join(".roo", "rules-mixed-mode", "old-format.md"))
+			expect(newFormatPath).toContain(path.join(".roo", "rules-mixed-mode", "new-format.md"))
+			expect(nestedPath).toContain(path.join(".roo", "rules-mixed-mode", "nested", "file.md"))
 		})
 	})
 
@@ -421,7 +406,7 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 			const modifiedYaml = yaml.stringify(exportData)
 
 			// Step 4: Import with the new slug
-			let writtenFiles: Record<string, string> = {}
+			const writtenFiles: Record<string, string> = {}
 			;(fs.writeFile as Mock).mockImplementation(async (path: string, content: string) => {
 				writtenFiles[path] = content
 				return Promise.resolve()
@@ -432,10 +417,10 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 
 			// Step 5: Verify the rule file was placed in the new slug folder
 			const ruleFilePath = Object.keys(writtenFiles).find(
-				(p) => p.includes("rule.md") && !p.includes(".lightcodermodes"),
+				(p) => p.includes("rule.md") && !p.includes(".roomodes"),
 			)
 			expect(ruleFilePath).toBeDefined()
-			expect(ruleFilePath).toContain(path.join(".lightcoder", "rules-renamed-mode", "rule.md"))
+			expect(ruleFilePath).toContain(path.join(".roo", "rules-renamed-mode", "rule.md"))
 			expect(ruleFilePath).not.toContain("rules-original-mode")
 
 			// Verify content was preserved

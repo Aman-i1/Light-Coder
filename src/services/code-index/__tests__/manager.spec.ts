@@ -2,6 +2,7 @@ import { CodeIndexManager } from "../manager"
 import { CodeIndexServiceFactory } from "../service-factory"
 import type { MockedClass } from "vitest"
 import * as path from "path"
+import { providerIdentifiers } from "@roo-code/types/provider-identifiers"
 
 // Helper: create a mock vscode.Uri from an fsPath
 function mockUri(fsPath: string, scheme = "file") {
@@ -54,7 +55,9 @@ vi.mock("vscode", () => {
 			}),
 			getWorkspaceFolder: vi.fn(),
 		},
-		RelativePattern: vi.fn().mockImplementation((base: any, pattern: any) => ({ base, pattern })),
+		RelativePattern: vi.fn().mockImplementation(function (base: any, pattern: any) {
+			return { base, pattern }
+		}),
 	}
 })
 
@@ -70,13 +73,13 @@ vi.mock("../../../utils/path", () => {
 // Mock fs/promises for RooIgnoreController
 vi.mock("fs/promises", () => ({
 	default: {
-		readFile: vi.fn().mockRejectedValue(new Error("File not found")),
+		readFile: vi.fn().mockRejectedValue(new Error("File not found")), // Simulate no .gitignore/.rooignore
 	},
 }))
 
 // Mock file utils for RooIgnoreController
 vi.mock("../../../utils/fs", () => ({
-	fileExistsAtPath: vi.fn().mockResolvedValue(false),
+	fileExistsAtPath: vi.fn().mockResolvedValue(false), // Simulate no .rooignore file
 }))
 
 // Mock ignore module
@@ -88,12 +91,23 @@ vi.mock("ignore", () => ({
 }))
 
 vi.mock("../state-manager", () => ({
-	CodeIndexStateManager: vi.fn().mockImplementation(() => ({
-		onProgressUpdate: vi.fn(),
-		getCurrentStatus: vi.fn(),
-		dispose: vi.fn(),
-		setSystemState: vi.fn(),
-	})),
+	CodeIndexStateManager: vi.fn().mockImplementation(function () {
+		return {
+			onProgressUpdate: vi.fn(),
+			getCurrentStatus: vi.fn(),
+			dispose: vi.fn(),
+			setSystemState: vi.fn(),
+		}
+	}),
+}))
+
+// Mock TelemetryService
+vi.mock("@roo-code/telemetry", () => ({
+	TelemetryService: {
+		instance: {
+			captureEvent: vi.fn(),
+		},
+	},
 }))
 
 vi.mock("../service-factory")
@@ -154,6 +168,25 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 	})
 
 	describe("handleSettingsChange", () => {
+		it("should log background indexing failures", async () => {
+			const indexingError = new Error("indexing startup failed")
+			const startIndexing = vi.fn().mockRejectedValue(indexingError)
+			const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined)
+			Object.defineProperty(manager, "_orchestrator", {
+				value: { startIndexing, stopIndexing: vi.fn() },
+				configurable: true,
+			})
+
+			manager["startIndexingInBackground"]()
+			await Promise.resolve()
+
+			expect(consoleErrorSpy).toHaveBeenCalledWith(
+				"[CodeIndexManager] Background indexing failed:",
+				indexingError,
+			)
+			consoleErrorSpy.mockRestore()
+		})
+
 		it("should not throw when called on uninitialized manager (regression test)", async () => {
 			// This is the core regression test: handleSettingsChange() should not throw
 			// when called before the manager is initialized (during first-time configuration)
@@ -168,7 +201,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 				isFeatureEnabled: true,
 				getConfig: vi.fn().mockReturnValue({
 					isConfigured: true,
-					embedderProvider: "openai",
+					embedderProvider: providerIdentifiers.openai,
 					modelId: "text-embedding-3-small",
 					openAiOptions: { openAiNativeApiKey: "test-key" },
 					qdrantUrl: "http://localhost:6333",
@@ -218,7 +251,9 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 				}),
 				validateEmbedder: vi.fn().mockResolvedValue({ valid: true }),
 			}
-			MockedCodeIndexServiceFactory.mockImplementation(() => mockServiceFactoryInstance as any)
+			MockedCodeIndexServiceFactory.mockImplementation(function () {
+				return mockServiceFactoryInstance as any
+			})
 
 			// The key test: this should NOT throw "CodeIndexManager not initialized" error
 			await expect(manager.handleSettingsChange()).resolves.not.toThrow()
@@ -235,7 +270,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 				isFeatureEnabled: true,
 				getConfig: vi.fn().mockReturnValue({
 					isConfigured: true,
-					embedderProvider: "openai",
+					embedderProvider: providerIdentifiers.openai,
 					modelId: "text-embedding-3-small",
 					openAiOptions: { openAiNativeApiKey: "test-key" },
 					qdrantUrl: "http://localhost:6333",
@@ -292,7 +327,9 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 				}),
 				validateEmbedder: vi.fn().mockResolvedValue({ valid: true }),
 			}
-			MockedCodeIndexServiceFactory.mockImplementation(() => mockServiceFactoryInstance as any)
+			MockedCodeIndexServiceFactory.mockImplementation(function () {
+				return mockServiceFactoryInstance as any
+			})
 
 			// Mock the methods that would be called during restart
 			const recreateServicesSpy = vi.spyOn(manager as any, "_recreateServices")
@@ -348,7 +385,9 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 			}
 
 			// Mock the ServiceFactory constructor
-			MockedCodeIndexServiceFactory.mockImplementation(() => mockServiceFactoryInstance)
+			MockedCodeIndexServiceFactory.mockImplementation(function () {
+				return mockServiceFactoryInstance
+			})
 
 			// Mock state manager methods directly on the existing instance
 			mockStateManager = (manager as any)._stateManager
@@ -361,7 +400,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 				isFeatureEnabled: true,
 				getConfig: vitest.fn().mockReturnValue({
 					isConfigured: true,
-					embedderProvider: "openai",
+					embedderProvider: providerIdentifiers.openai,
 					modelId: "text-embedding-3-small",
 					openAiOptions: { openAiNativeApiKey: "test-key" },
 					qdrantUrl: "http://localhost:6333",
@@ -458,7 +497,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 				isFeatureEnabled: true,
 				getConfig: vi.fn().mockReturnValue({
 					isConfigured: true,
-					embedderProvider: "openai",
+					embedderProvider: providerIdentifiers.openai,
 					modelId: "text-embedding-3-small",
 					openAiOptions: { openAiNativeApiKey: "test-key" },
 					qdrantUrl: "http://localhost:6333",
@@ -545,7 +584,9 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 				}),
 				validateEmbedder: vi.fn().mockResolvedValue({ valid: true }),
 			}
-			MockedCodeIndexServiceFactory.mockImplementation(() => mockServiceFactoryInstance as any)
+			MockedCodeIndexServiceFactory.mockImplementation(function () {
+				return mockServiceFactoryInstance as any
+			})
 
 			// Act - recover from error
 			await manager.recoverFromError()
@@ -563,7 +604,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 				getGlobalState: vi.fn().mockReturnValue({
 					codebaseIndexEnabled: true,
 					codebaseIndexQdrantUrl: "http://localhost:6333",
-					codebaseIndexEmbedderProvider: "openai",
+					codebaseIndexEmbedderProvider: providerIdentifiers.openai,
 					codebaseIndexEmbedderModelId: "text-embedding-3-small",
 					codebaseIndexEmbedderModelDimension: 1536,
 					codebaseIndexSearchMaxResults: 10,

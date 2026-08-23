@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { VSCodeBadge } from "@vscode/webview-ui-toolkit/react"
-import { ArrowRight, FoldVertical } from "lucide-react"
+import { ChevronsDownUp } from "lucide-react"
 
 import type { ContextCondense } from "@roo-code/types"
 
@@ -32,14 +32,13 @@ export function CondensationResultRow({ data }: CondensationResultRowProps) {
 				className="flex items-center justify-between cursor-pointer select-none"
 				onClick={() => setIsExpanded(!isExpanded)}>
 				<div className="flex items-center gap-2 flex-grow">
-					<FoldVertical size={16} className="text-vscode-foreground" />
+					<ChevronsDownUp size={16} className="text-vscode-foreground" />
 					<span className="font-bold text-vscode-foreground">
 						{t("chat:contextManagement.condensation.title")}
 					</span>
-					<span className="flex items-center gap-1 text-vscode-descriptionForeground text-sm">
-						{prevTokens.toLocaleString()}
-						<ArrowRight size={12} aria-hidden="true" />
-						{newTokens.toLocaleString()} {t("chat:contextManagement.tokens")}
+					<span className="text-vscode-descriptionForeground text-sm">
+						{prevTokens.toLocaleString()} → {newTokens.toLocaleString()}{" "}
+						{t("chat:contextManagement.tokens")}
 					</span>
 					<VSCodeBadge className={displayCost > 0 ? "opacity-100" : "opacity-0"}>
 						${displayCost.toFixed(2)}

@@ -13,19 +13,6 @@ import type { ApiHandlerOptions } from "../../../shared/api"
 import { parseApiPrice } from "../../../shared/cost"
 
 /**
- * OpenRouter slug → static Anthropic catalog key for the Claude models that use
- * adaptive thinking. `budget_tokens` is rejected with a 400 on all of these, so
- * they must be driven by `reasoning.effort` instead.
- */
-const ANTHROPIC_ADAPTIVE_THINKING_OPENROUTER_IDS = {
-	"anthropic/claude-opus-5": "claude-opus-5",
-	"anthropic/claude-opus-4.8": "claude-opus-4-8",
-	"anthropic/claude-opus-4.7": "claude-opus-4-7",
-	"anthropic/claude-sonnet-5": "claude-sonnet-5",
-	"anthropic/claude-fable-5": "claude-fable-5",
-} as const satisfies Record<string, keyof typeof anthropicModels>
-
-/**
  * OpenRouterBaseModel
  */
 
@@ -276,21 +263,25 @@ export const parseOpenRouterModel = ({
 		modelInfo.maxTokens = anthropicModels["claude-opus-4-6"].maxTokens
 	}
 
-	// Adaptive-thinking Claude models reject a manual `budget_tokens` allowance, so
-	// pin them to effort-based reasoning regardless of what the dynamic catalog
-	// reports for `supported_parameters`.
-	const adaptiveThinkingModelId =
-		ANTHROPIC_ADAPTIVE_THINKING_OPENROUTER_IDS[id as keyof typeof ANTHROPIC_ADAPTIVE_THINKING_OPENROUTER_IDS]
+	// Set claude-fable-5 model to use the correct Anthropic configuration
+	if (id === "anthropic/claude-fable-5") {
+		modelInfo.maxTokens = anthropicModels["claude-fable-5"].maxTokens
+		modelInfo.supportsReasoningBinary = true
+		modelInfo.supportsTemperature = false
+	}
 
-	if (adaptiveThinkingModelId) {
-		const staticInfo = anthropicModels[adaptiveThinkingModelId]
-		modelInfo.maxTokens = staticInfo.maxTokens
-		modelInfo.supportsAdaptiveThinking = true
-		modelInfo.supportsReasoningBudget = false
-		modelInfo.requiredReasoningBudget = false
-		modelInfo.supportsReasoningEffort = [...staticInfo.supportsReasoningEffort]
-		modelInfo.reasoningEffort = staticInfo.reasoningEffort
-		modelInfo.requiredReasoningEffort = true
+	// Set claude-sonnet-5 model to use the correct Anthropic configuration
+	if (id === "anthropic/claude-sonnet-5") {
+		modelInfo.maxTokens = anthropicModels["claude-sonnet-5"].maxTokens
+		modelInfo.supportsReasoningBinary = true
+		modelInfo.supportsTemperature = false
+	}
+
+	// Set claude-opus-5 model to use the correct Anthropic configuration
+	if (id === "anthropic/claude-opus-5") {
+		modelInfo.maxTokens = anthropicModels["claude-opus-5"].maxTokens
+		modelInfo.supportsReasoningBinary = true
+		modelInfo.supportsTemperature = false
 	}
 
 	// Ensure correct reasoning handling for Claude Haiku 4.5 on OpenRouter

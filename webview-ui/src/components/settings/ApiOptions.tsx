@@ -8,36 +8,19 @@ import {
 	type ProviderName,
 	type ProviderSettings,
 	isRetiredProvider,
-	ANTHROPIC_CUSTOM_MODEL_ID,
+	providerIdentifiers,
 	DEFAULT_CONSECUTIVE_MISTAKE_LIMIT,
-	openRouterDefaultModelId,
-	poeDefaultModelId,
-	requestyDefaultModelId,
-	litellmDefaultModelId,
-	openAiNativeDefaultModelId,
-	openAiCodexDefaultModelId,
-	anthropicDefaultModelId,
-	qwenCodeDefaultModelId,
-	geminiDefaultModelId,
-	deepSeekDefaultModelId,
-	moonshotDefaultModelId,
-	mistralDefaultModelId,
-	xaiDefaultModelId,
-	basetenDefaultModelId,
-	bedrockDefaultModelId,
-	vertexDefaultModelId,
-	sambaNovaDefaultModelId,
-	internationalZAiDefaultModelId,
-	mainlandZAiDefaultModelId,
-	fireworksDefaultModelId,
-	vercelAiGatewayDefaultModelId,
-	minimaxDefaultModelId,
-	unboundDefaultModelId,
+	OllamaModelsMessageType,
+	OpenAiModelsMessageType,
+	RouterModelsMessageType,
+	VsCodeLmModelsMessageType,
 } from "@roo-code/types"
 
 import {
 	getProviderServiceConfig,
 	getDefaultModelIdForProvider,
+	getProviderDocsSlug,
+	getProviderModelConfig,
 	getStaticModelsForProvider,
 	shouldUseGenericModelPicker,
 	handleModelChangeSideEffects,
@@ -47,7 +30,9 @@ import { vscode } from "@src/utils/vscode"
 import { validateApiConfigurationExcludingModelErrors, getModelValidationError } from "@src/utils/validate"
 import { useAppTranslation } from "@src/i18n/TranslationContext"
 import { useRouterModels } from "@src/components/ui/hooks/useRouterModels"
+import { useZooGatewayRouterModelsSync } from "@src/components/ui/hooks/useZooGatewayRouterModelsSync"
 import { useSelectedModel } from "@src/components/ui/hooks/useSelectedModel"
+import { requestLmStudioModels } from "@src/components/ui/hooks/useLmStudioModels"
 import { useExtensionState } from "@src/context/ExtensionStateContext"
 import {
 	useOpenRouterModelProviders,
@@ -76,6 +61,7 @@ import {
 	LiteLLM,
 	Mistral,
 	Moonshot,
+	KimiCode,
 	Ollama,
 	OpenAI,
 	OpenAICompatible,
@@ -91,11 +77,17 @@ import {
 	XAI,
 	ZAi,
 	Fireworks,
+	Friendli,
 	VercelAiGateway,
+	OpenCodeGo,
+	Kenari,
+	NanoGPT,
+	ZooGateway,
 	MiniMax,
+	Mimo,
 } from "./providers"
 
-import { MODELS_BY_PROVIDER, PROVIDERS, LOCAL_PROVIDER_VALUES, LOCAL_PRESETS, findLocalPreset } from "./constants"
+import { MODELS_BY_PROVIDER, PROVIDERS } from "./constants"
 import { inputEventTransform, noTransform } from "./transforms"
 import { ModelPicker } from "./ModelPicker"
 import { ApiErrorMessage } from "./ApiErrorMessage"
@@ -106,7 +98,6 @@ import { TemperatureControl } from "./TemperatureControl"
 import { RateLimitSecondsControl } from "./RateLimitSecondsControl"
 import { ConsecutiveMistakeLimitControl } from "./ConsecutiveMistakeLimitControl"
 import { BedrockCustomArn } from "./providers/BedrockCustomArn"
-import { AnthropicCustomModel } from "./providers/AnthropicCustomModel"
 import { buildDocLink } from "@src/utils/docLinks"
 import { BookOpenText } from "lucide-react"
 
@@ -132,7 +123,8 @@ const ApiOptions = ({
 	setErrorMessage,
 }: ApiOptionsProps) => {
 	const { t } = useAppTranslation()
-	const { organizationAllowList, openAiCodexIsAuthenticated } = useExtensionState()
+	const { organizationAllowList, openAiCodexIsAuthenticated, kimiCodeIsAuthenticated, kimiCodeOAuthState } =
+		useExtensionState()
 
 	const [customHeaders, setCustomHeaders] = useState<[string, string][]>(() => {
 		const headers = apiConfiguration?.openAiHeaders || {}
@@ -190,6 +182,7 @@ const ApiOptions = ({
 		typeof apiConfiguration.apiProvider === "string" && isRetiredProvider(apiConfiguration.apiProvider)
 
 	const { data: routerModels, refetch: refetchRouterModels } = useRouterModels()
+	useZooGatewayRouterModelsSync()
 
 	const { data: openRouterModelProviders } = useOpenRouterModelProviders(
 		apiConfiguration?.openRouterModelId,
@@ -220,12 +213,12 @@ const ApiOptions = ({
 	// stops typing.
 	useDebounce(
 		() => {
-			if (selectedProvider === "openai") {
+			if (selectedProvider === providerIdentifiers.openai) {
 				// Use our custom headers state to build the headers object.
 				const headerObject = convertHeadersToObject(customHeaders)
 
 				vscode.postMessage({
-					type: "requestOpenAiModels",
+					type: OpenAiModelsMessageType.requestOpenAiModels,
 					values: {
 						baseUrl: apiConfiguration?.openAiBaseUrl,
 						apiKey: apiConfiguration?.openAiApiKey,
@@ -233,14 +226,28 @@ const ApiOptions = ({
 						openAiHeaders: headerObject,
 					},
 				})
-			} else if (selectedProvider === "ollama") {
-				vscode.postMessage({ type: "requestOllamaModels" })
-			} else if (selectedProvider === "lmstudio") {
-				vscode.postMessage({ type: "requestLmStudioModels" })
-			} else if (selectedProvider === "vscode-lm") {
-				vscode.postMessage({ type: "requestVsCodeLmModels" })
-			} else if (selectedProvider === "litellm" || selectedProvider === "poe") {
-				vscode.postMessage({ type: "requestRouterModels" })
+			} else if (selectedProvider === providerIdentifiers.ollama) {
+				vscode.postMessage({
+					type: OllamaModelsMessageType.requestOllamaModels,
+					values: {
+						baseUrl: apiConfiguration?.ollamaBaseUrl,
+						apiKey: apiConfiguration?.ollamaApiKey,
+					},
+				})
+			} else if (selectedProvider === providerIdentifiers.lmstudio) {
+				requestLmStudioModels(apiConfiguration?.lmStudioBaseUrl)
+			} else if (selectedProvider === providerIdentifiers.vscodeLm) {
+				vscode.postMessage({ type: VsCodeLmModelsMessageType.requestVsCodeLmModels })
+			} else if (selectedProvider === providerIdentifiers.litellm) {
+				vscode.postMessage({
+					type: RouterModelsMessageType.requestRouterModels,
+					values: {
+						litellmApiKey: apiConfiguration?.litellmApiKey,
+						litellmBaseUrl: apiConfiguration?.litellmBaseUrl,
+					},
+				})
+			} else if (selectedProvider === providerIdentifiers.poe) {
+				vscode.postMessage({ type: RouterModelsMessageType.requestRouterModels })
 			}
 		},
 		250,
@@ -250,6 +257,7 @@ const ApiOptions = ({
 			apiConfiguration?.openAiBaseUrl,
 			apiConfiguration?.openAiApiKey,
 			apiConfiguration?.ollamaBaseUrl,
+			apiConfiguration?.ollamaApiKey,
 			apiConfiguration?.lmStudioBaseUrl,
 			apiConfiguration?.litellmBaseUrl,
 			apiConfiguration?.litellmApiKey,
@@ -261,6 +269,14 @@ const ApiOptions = ({
 
 	useEffect(() => {
 		if (isRetiredSelectedProvider) {
+			setErrorMessage(undefined)
+			return
+		}
+
+		// Zoo Gateway renders its own auth-state error inline (sign-in card in
+		// ZooGateway.tsx) so it can react to zooCodeIsAuthenticated changes
+		// without re-running this effect or threading auth state through validation.
+		if (apiConfiguration.apiProvider === providerIdentifiers.zooGateway) {
 			setErrorMessage(undefined)
 			return
 		}
@@ -312,12 +328,7 @@ const ApiOptions = ({
 				}
 
 				// Bedrock has a special “custom-arn” pseudo-model that isn't part of MODELS_BY_PROVIDER.
-				if (provider === "bedrock" && modelId === "custom-arn") {
-					return
-				}
-
-				// Anthropic has a special “custom-model” pseudo-model that isn't part of MODELS_BY_PROVIDER.
-				if (provider === "anthropic" && modelId === ANTHROPIC_CUSTOM_MODEL_ID) {
+				if (provider === providerIdentifiers.bedrock && modelId === "custom-arn") {
 					return
 				}
 
@@ -328,50 +339,7 @@ const ApiOptions = ({
 				}
 			}
 
-			// Define a mapping object that associates each provider with its model configuration
-			const PROVIDER_MODEL_CONFIG: Partial<
-				Record<
-					ProviderName,
-					{
-						field: keyof ProviderSettings
-						default?: string
-					}
-				>
-			> = {
-				openrouter: { field: "openRouterModelId", default: openRouterDefaultModelId },
-				requesty: { field: "requestyModelId", default: requestyDefaultModelId },
-				unbound: { field: "unboundModelId", default: unboundDefaultModelId },
-				litellm: { field: "litellmModelId", default: litellmDefaultModelId },
-				anthropic: { field: "apiModelId", default: anthropicDefaultModelId },
-				"openai-codex": { field: "apiModelId", default: openAiCodexDefaultModelId },
-				"qwen-code": { field: "apiModelId", default: qwenCodeDefaultModelId },
-				"openai-native": { field: "apiModelId", default: openAiNativeDefaultModelId },
-				gemini: { field: "apiModelId", default: geminiDefaultModelId },
-				deepseek: { field: "apiModelId", default: deepSeekDefaultModelId },
-				moonshot: { field: "apiModelId", default: moonshotDefaultModelId },
-				minimax: { field: "apiModelId", default: minimaxDefaultModelId },
-				mistral: { field: "apiModelId", default: mistralDefaultModelId },
-				xai: { field: "apiModelId", default: xaiDefaultModelId },
-				baseten: { field: "apiModelId", default: basetenDefaultModelId },
-				bedrock: { field: "apiModelId", default: bedrockDefaultModelId },
-				vertex: { field: "apiModelId", default: vertexDefaultModelId },
-				sambanova: { field: "apiModelId", default: sambaNovaDefaultModelId },
-				zai: {
-					field: "apiModelId",
-					default:
-						apiConfiguration.zaiApiLine === "china_coding"
-							? mainlandZAiDefaultModelId
-							: internationalZAiDefaultModelId,
-				},
-				fireworks: { field: "apiModelId", default: fireworksDefaultModelId },
-				poe: { field: "apiModelId", default: poeDefaultModelId },
-				"vercel-ai-gateway": { field: "vercelAiGatewayModelId", default: vercelAiGatewayDefaultModelId },
-				openai: { field: "openAiModelId" },
-				ollama: { field: "ollamaModelId" },
-				lmstudio: { field: "lmStudioModelId" },
-			}
-
-			const config = PROVIDER_MODEL_CONFIG[value]
+			const config = getProviderModelConfig(value, apiConfiguration)
 			if (config) {
 				validateAndResetModel(
 					value,
@@ -390,22 +358,14 @@ const ApiOptions = ({
 
 	const docs = useMemo(() => {
 		const provider = PROVIDERS.find(({ value }) => value === selectedProvider)
-		const name = provider?.label
-
-		if (!name) {
+		if (!provider) {
 			return undefined
 		}
 
-		// Get the URL slug - use custom mapping if available, otherwise use the provider key.
-		const slugs: Record<string, string> = {
-			"openai-native": "openai",
-			openai: "openai-compatible",
-		}
-
-		const slug = slugs[selectedProvider] || selectedProvider
+		const slug = getProviderDocsSlug(provider.value)
 		return {
 			url: buildDocLink(`providers/${slug}`, "provider_docs"),
-			name,
+			name: provider.label,
 		}
 	}, [selectedProvider])
 
@@ -440,46 +400,18 @@ const ApiOptions = ({
 		const options = providersWithModels.map(({ value, label }) => ({
 			value,
 			label,
-			group: LOCAL_PROVIDER_VALUES.includes(value as ProviderName)
-				? t("settings:providers.localGroup")
-				: undefined,
 		}))
 
 		if (fromWelcomeView) {
-			const openRouterIndex = options.findIndex((opt) => opt.value === "openrouter")
+			const openRouterIndex = options.findIndex((opt) => opt.value === providerIdentifiers.openrouter)
 			if (openRouterIndex > 0) {
 				const [openRouterOption] = options.splice(openRouterIndex, 1)
 				options.unshift(openRouterOption)
 			}
 		}
 
-		// Local OpenAI-compatible servers are listed alongside the local providers so they
-		// are discoverable; selecting one configures the OpenAI Compatible provider.
-		for (const preset of LOCAL_PRESETS) {
-			options.push({
-				value: preset.value,
-				label: preset.label,
-				group: t("settings:providers.localGroup"),
-			})
-		}
-
 		return options
-	}, [organizationAllowList, apiConfiguration.apiProvider, fromWelcomeView, t])
-
-	const handleProviderSelect = useCallback(
-		(value: string) => {
-			const preset = findLocalPreset(value)
-
-			if (preset) {
-				onProviderChange("openai")
-				setApiConfigurationField("openAiBaseUrl", preset.baseUrl)
-				return
-			}
-
-			onProviderChange(value as ProviderName)
-		},
-		[onProviderChange, setApiConfigurationField],
-	)
+	}, [organizationAllowList, apiConfiguration.apiProvider, fromWelcomeView])
 
 	return (
 		<div className="flex flex-col gap-3">
@@ -495,7 +427,7 @@ const ApiOptions = ({
 				</div>
 				<SearchableSelect
 					value={selectedProvider}
-					onValueChange={handleProviderSelect}
+					onValueChange={(value) => onProviderChange(value as ProviderName)}
 					options={providerOptions}
 					placeholder={t("settings:common.select")}
 					searchPlaceholder={t("settings:providers.searchProviderPlaceholder")}
@@ -511,15 +443,11 @@ const ApiOptions = ({
 				<div
 					className="rounded-md border border-vscode-panel-border px-3 py-2 text-sm text-vscode-descriptionForeground"
 					data-testid="retired-provider-message">
-					{t(
-						apiConfiguration.apiProvider === "roo"
-							? "settings:providers.retiredRooProviderMessage"
-							: "settings:providers.retiredProviderMessage",
-					)}
+					{t("settings:providers.retiredProviderMessage")}
 				</div>
 			) : (
 				<>
-					{selectedProvider === "openrouter" && (
+					{selectedProvider === providerIdentifiers.openrouter && (
 						<OpenRouter
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
@@ -532,7 +460,7 @@ const ApiOptions = ({
 						/>
 					)}
 
-					{selectedProvider === "requesty" && (
+					{selectedProvider === providerIdentifiers.requesty && (
 						<Requesty
 							uriScheme={uriScheme}
 							apiConfiguration={apiConfiguration}
@@ -545,7 +473,7 @@ const ApiOptions = ({
 						/>
 					)}
 
-					{selectedProvider === "unbound" && (
+					{selectedProvider === providerIdentifiers.unbound && (
 						<Unbound
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
@@ -557,7 +485,7 @@ const ApiOptions = ({
 						/>
 					)}
 
-					{selectedProvider === "anthropic" && (
+					{selectedProvider === providerIdentifiers.anthropic && (
 						<Anthropic
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
@@ -565,7 +493,7 @@ const ApiOptions = ({
 						/>
 					)}
 
-					{selectedProvider === "openai-codex" && (
+					{selectedProvider === providerIdentifiers.openaiCodex && (
 						<OpenAICodex
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
@@ -574,7 +502,7 @@ const ApiOptions = ({
 						/>
 					)}
 
-					{selectedProvider === "openai-native" && (
+					{selectedProvider === providerIdentifiers.openaiNative && (
 						<OpenAI
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
@@ -583,7 +511,7 @@ const ApiOptions = ({
 						/>
 					)}
 
-					{selectedProvider === "mistral" && (
+					{selectedProvider === providerIdentifiers.mistral && (
 						<Mistral
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
@@ -591,7 +519,7 @@ const ApiOptions = ({
 						/>
 					)}
 
-					{selectedProvider === "baseten" && (
+					{selectedProvider === providerIdentifiers.baseten && (
 						<Baseten
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
@@ -599,7 +527,7 @@ const ApiOptions = ({
 						/>
 					)}
 
-					{selectedProvider === "bedrock" && (
+					{selectedProvider === providerIdentifiers.bedrock && (
 						<Bedrock
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
@@ -608,21 +536,21 @@ const ApiOptions = ({
 						/>
 					)}
 
-					{selectedProvider === "vertex" && (
+					{selectedProvider === providerIdentifiers.vertex && (
 						<Vertex
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
 						/>
 					)}
 
-					{selectedProvider === "gemini" && (
+					{selectedProvider === providerIdentifiers.gemini && (
 						<Gemini
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
 						/>
 					)}
 
-					{selectedProvider === "openai" && (
+					{selectedProvider === providerIdentifiers.openai && (
 						<OpenAICompatible
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
@@ -632,22 +560,21 @@ const ApiOptions = ({
 						/>
 					)}
 
-					{selectedProvider === "lmstudio" && (
+					{selectedProvider === providerIdentifiers.lmstudio && (
 						<LMStudio
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
 						/>
 					)}
 
-					{selectedProvider === "deepseek" && (
+					{selectedProvider === providerIdentifiers.deepseek && (
 						<DeepSeek
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
-							simplifySettings={fromWelcomeView}
 						/>
 					)}
 
-					{selectedProvider === "qwen-code" && (
+					{selectedProvider === providerIdentifiers.qwenCode && (
 						<QwenCode
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
@@ -655,7 +582,7 @@ const ApiOptions = ({
 						/>
 					)}
 
-					{selectedProvider === "moonshot" && (
+					{selectedProvider === providerIdentifiers.moonshot && (
 						<Moonshot
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
@@ -663,32 +590,45 @@ const ApiOptions = ({
 						/>
 					)}
 
-					{selectedProvider === "minimax" && (
+					{selectedProvider === providerIdentifiers.kimiCode && (
+						<KimiCode
+							apiConfiguration={apiConfiguration}
+							setApiConfigurationField={setApiConfigurationField}
+							kimiCodeIsAuthenticated={kimiCodeIsAuthenticated}
+							kimiCodeOAuthState={kimiCodeOAuthState}
+						/>
+					)}
+
+					{selectedProvider === providerIdentifiers.minimax && (
 						<MiniMax
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
 						/>
 					)}
 
-					{selectedProvider === "vscode-lm" && (
+					{selectedProvider === providerIdentifiers.mimo && (
+						<Mimo apiConfiguration={apiConfiguration} setApiConfigurationField={setApiConfigurationField} />
+					)}
+
+					{selectedProvider === providerIdentifiers.vscodeLm && (
 						<VSCodeLM
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
 						/>
 					)}
 
-					{selectedProvider === "ollama" && (
+					{selectedProvider === providerIdentifiers.ollama && (
 						<Ollama
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
 						/>
 					)}
 
-					{selectedProvider === "xai" && (
+					{selectedProvider === providerIdentifiers.xai && (
 						<XAI apiConfiguration={apiConfiguration} setApiConfigurationField={setApiConfigurationField} />
 					)}
 
-					{selectedProvider === "litellm" && (
+					{selectedProvider === providerIdentifiers.litellm && (
 						<LiteLLM
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
@@ -698,18 +638,18 @@ const ApiOptions = ({
 						/>
 					)}
 
-					{selectedProvider === "sambanova" && (
+					{selectedProvider === providerIdentifiers.sambanova && (
 						<SambaNova
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
 						/>
 					)}
 
-					{selectedProvider === "zai" && (
+					{selectedProvider === providerIdentifiers.zai && (
 						<ZAi apiConfiguration={apiConfiguration} setApiConfigurationField={setApiConfigurationField} />
 					)}
 
-					{selectedProvider === "vercel-ai-gateway" && (
+					{selectedProvider === providerIdentifiers.vercelAiGateway && (
 						<VercelAiGateway
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
@@ -720,14 +660,65 @@ const ApiOptions = ({
 						/>
 					)}
 
-					{selectedProvider === "fireworks" && (
+					{selectedProvider === providerIdentifiers.opencodeGo && (
+						<OpenCodeGo
+							apiConfiguration={apiConfiguration}
+							setApiConfigurationField={setApiConfigurationField}
+							routerModels={routerModels}
+							organizationAllowList={organizationAllowList}
+							modelValidationError={modelValidationError}
+							simplifySettings={fromWelcomeView}
+						/>
+					)}
+
+					{selectedProvider === providerIdentifiers.kenari && (
+						<Kenari
+							apiConfiguration={apiConfiguration}
+							setApiConfigurationField={setApiConfigurationField}
+							routerModels={routerModels}
+							organizationAllowList={organizationAllowList}
+							modelValidationError={modelValidationError}
+							simplifySettings={fromWelcomeView}
+						/>
+					)}
+
+					{selectedProvider === providerIdentifiers.nanogpt && (
+						<NanoGPT
+							apiConfiguration={apiConfiguration}
+							setApiConfigurationField={setApiConfigurationField}
+							routerModels={routerModels}
+							organizationAllowList={organizationAllowList}
+							modelValidationError={modelValidationError}
+							simplifySettings={fromWelcomeView}
+						/>
+					)}
+
+					{selectedProvider === providerIdentifiers.zooGateway && (
+						<ZooGateway
+							apiConfiguration={apiConfiguration}
+							setApiConfigurationField={setApiConfigurationField}
+							routerModels={routerModels}
+							organizationAllowList={organizationAllowList}
+							modelValidationError={modelValidationError}
+							simplifySettings={fromWelcomeView}
+						/>
+					)}
+
+					{selectedProvider === providerIdentifiers.fireworks && (
 						<Fireworks
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
 						/>
 					)}
 
-					{selectedProvider === "poe" && (
+					{selectedProvider === providerIdentifiers.friendli && (
+						<Friendli
+							apiConfiguration={apiConfiguration}
+							setApiConfigurationField={setApiConfigurationField}
+						/>
+					)}
+
+					{selectedProvider === providerIdentifiers.poe && (
 						<Poe
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
@@ -747,7 +738,7 @@ const ApiOptions = ({
 								models={getStaticModelsForProvider(
 									activeSelectedProvider,
 									t("settings:labels.useCustomArn"),
-									t("settings:labels.useCustomModel"),
+									apiConfiguration,
 								)}
 								modelIdKey="apiModelId"
 								serviceName={getProviderServiceConfig(activeSelectedProvider).serviceName}
@@ -764,15 +755,8 @@ const ApiOptions = ({
 								}
 							/>
 
-							{selectedProvider === "bedrock" && selectedModelId === "custom-arn" && (
+							{selectedProvider === providerIdentifiers.bedrock && selectedModelId === "custom-arn" && (
 								<BedrockCustomArn
-									apiConfiguration={apiConfiguration}
-									setApiConfigurationField={setApiConfigurationField}
-								/>
-							)}
-
-							{selectedProvider === "anthropic" && selectedModelId === ANTHROPIC_CUSTOM_MODEL_ID && (
-								<AnthropicCustomModel
 									apiConfiguration={apiConfiguration}
 									setApiConfigurationField={setApiConfigurationField}
 								/>
@@ -830,7 +814,7 @@ const ApiOptions = ({
 									}
 									onChange={(value) => setApiConfigurationField("consecutiveMistakeLimit", value)}
 								/>
-								{selectedProvider === "poe" && (
+								{selectedProvider === providerIdentifiers.poe && (
 									<VSCodeTextField
 										value={apiConfiguration?.poeBaseUrl || ""}
 										onInput={handleInputChange("poeBaseUrl")}
@@ -841,7 +825,7 @@ const ApiOptions = ({
 										</label>
 									</VSCodeTextField>
 								)}
-								{selectedProvider === "openrouter" &&
+								{selectedProvider === providerIdentifiers.openrouter &&
 									openRouterModelProviders &&
 									Object.keys(openRouterModelProviders).length > 0 && (
 										<div>
