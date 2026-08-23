@@ -464,5 +464,26 @@
 		"message": "This provider is no longer supported. Please select a different provider in your API profile settings.",
 		"openSettings": "Einstellungen öffnen",
 		"rooMessage": "As part of our decision to sunset the Roo Code extension, we also ended the Roo Code Router, which only existed to support the extension. Sorry about the hassle."
+	},
+	"manageConfig": {
+		"wantsTo": "Light Coder wants to change its configuration: {{action}}",
+		"did": "Light Coder changed its configuration: {{action}}"
+	},
+	"announcement": {
+		"title": "Light Coder {{version}}",
+		"intro": "Light Coder is an independent AI coding agent for VS Code, built on the open-source <rooCodeLink>Roo Code</rooCodeLink> project.",
+		"whatsNew": "What's new in this release:",
+		"features": {
+			"effort": "Reasoning effort in the chat box - switch a model between low, medium, high, xhigh and max without opening Settings.",
+			"chatUi": "Claude Code-style transcript - tool calls render as compact one-line entries with their results underneath.",
+			"selfConfig": "Light Coder can configure itself - add and repair MCP servers, write new skills, and adjust safe settings. Off by default; turn on \"Configuration changes\" under Auto-Approve to allow it.",
+			"capabilities": "Capability awareness - the model is told its own context window, output limit, image and reasoning support, and which MCP servers are connected.",
+			"localModels": "Local model presets - one click for llama.cpp, vLLM and Jan, alongside the existing Ollama and LM Studio support."
+		},
+		"signoff": "Happy coding!"
+	},
+	"effort": {
+		"label": "Reasoning effort",
+		"tooltip": "Reasoning effort: {{effort}}. Click to change for this API profile."
 	}
 }

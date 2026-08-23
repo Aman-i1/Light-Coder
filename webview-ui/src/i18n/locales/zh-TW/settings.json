@@ -287,7 +287,11 @@
 		},
 		"toggleAriaLabel": "切換自動核准狀態",
 		"disabledAriaLabel": "自動核准已停用 - 請先選取下方選項",
-		"selectOptionsFirst": "請先選取下方至少一個選項以啟用自動核准"
+		"selectOptionsFirst": "請先選取下方至少一個選項以啟用自動核准",
+		"configChanges": {
+			"label": "Configuration",
+			"description": "Allow Light Coder to change its own configuration without asking each time - adding, fixing or removing MCP servers, creating skills, and adjusting a limited set of settings. Credentials and auto-approve settings are never reachable."
+		}
 	},
 	"providers": {
 		"providerDocumentation": "{{provider}} 說明文件",
@@ -539,7 +543,8 @@
 			"low": "低",
 			"medium": "中",
 			"high": "高",
-			"xhigh": "超高"
+			"xhigh": "超高",
+			"max": "Max"
 		},
 		"verbosity": {
 			"label": "輸出詳細程度",
@@ -556,7 +561,10 @@
 			"maxTokensLabel": "最大輸出 Token",
 			"maxTokensDescription": "Claude Code 回應的最大輸出 Token 數量。預設為 8000。"
 		},
-		"retiredRooProviderMessage": "As part of our decision to sunset the Roo Code extension, we also ended the Roo Code Router, which only existed to support the extension. Sorry about the hassle."
+		"retiredRooProviderMessage": "As part of our decision to sunset the Roo Code extension, we also ended the Roo Code Router, which only existed to support the extension. Sorry about the hassle.",
+		"localGroup": "Local",
+		"anthropicCustomModelUse": "Enter the exact model ID your endpoint expects, e.g. claude-opus-5. Pair this with \"Use custom base URL\" above to point Light Coder at a proxy or gateway that serves models Light Coder doesn't ship.",
+		"anthropicCustomModelDesc": "Adjust the context window and max output tokens to match the model. Pricing is reported as $0.00 because Light Coder can't know your endpoint's rates."
 	},
 	"checkpoints": {
 		"timeout": {
@@ -905,7 +913,8 @@
 		"modelId": {
 			"lmStudio": "例：meta-llama-3.1-8b-instruct",
 			"lmStudioDraft": "例：lmstudio-community/llama-3.2-1b-instruct",
-			"ollama": "例：llama3.1"
+			"ollama": "例：llama3.1",
+			"anthropicCustom": "e.g. claude-opus-5"
 		},
 		"numbers": {
 			"maxTokens": "例：4096",
@@ -922,7 +931,9 @@
 	},
 	"labels": {
 		"customArn": "自訂 ARN",
-		"useCustomArn": "使用自訂 ARN..."
+		"useCustomArn": "使用自訂 ARN...",
+		"customModelId": "Model ID",
+		"useCustomModel": "Use custom model ID..."
 	},
 	"includeMaxOutputTokens": "包含最大輸出 Token 數",
 	"includeMaxOutputTokensDescription": "在 API 請求中傳送最大輸出 Token 參數。某些供應商可能不支援此功能。",

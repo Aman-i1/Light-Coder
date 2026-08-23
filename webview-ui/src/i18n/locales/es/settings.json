@@ -277,6 +277,10 @@
 		},
 		"maxLimits": {
 			"description": "Realizar automáticamente solicitudes hasta estos límites antes de pedir aprobación para continuar."
+		},
+		"configChanges": {
+			"label": "Configuration",
+			"description": "Allow Light Coder to change its own configuration without asking each time - adding, fixing or removing MCP servers, creating skills, and adjusting a limited set of settings. Credentials and auto-approve settings are never reachable."
 		}
 	},
 	"providers": {
@@ -529,7 +533,8 @@
 			"high": "Alto",
 			"xhigh": "Muy alto",
 			"medium": "Medio",
-			"low": "Bajo"
+			"low": "Bajo",
+			"max": "Max"
 		},
 		"verbosity": {
 			"label": "Verbosidad de la salida",
@@ -546,7 +551,10 @@
 			"maxTokensLabel": "Tokens máximos de salida",
 			"maxTokensDescription": "Número máximo de tokens de salida para las respuestas de Claude Code. El valor predeterminado es 8000."
 		},
-		"retiredRooProviderMessage": "As part of our decision to sunset the Roo Code extension, we also ended the Roo Code Router, which only existed to support the extension. Sorry about the hassle."
+		"retiredRooProviderMessage": "As part of our decision to sunset the Roo Code extension, we also ended the Roo Code Router, which only existed to support the extension. Sorry about the hassle.",
+		"localGroup": "Local",
+		"anthropicCustomModelUse": "Enter the exact model ID your endpoint expects, e.g. claude-opus-5. Pair this with \"Use custom base URL\" above to point Light Coder at a proxy or gateway that serves models Light Coder doesn't ship.",
+		"anthropicCustomModelDesc": "Adjust the context window and max output tokens to match the model. Pricing is reported as $0.00 because Light Coder can't know your endpoint's rates."
 	},
 	"checkpoints": {
 		"timeout": {
@@ -895,7 +903,8 @@
 		"modelId": {
 			"lmStudio": "ej. meta-llama-3.1-8b-instruct",
 			"lmStudioDraft": "ej. lmstudio-community/llama-3.2-1b-instruct",
-			"ollama": "ej. llama3.1"
+			"ollama": "ej. llama3.1",
+			"anthropicCustom": "e.g. claude-opus-5"
 		},
 		"numbers": {
 			"maxTokens": "ej. 4096",
@@ -912,7 +921,9 @@
 	},
 	"labels": {
 		"customArn": "ARN personalizado",
-		"useCustomArn": "Usar ARN personalizado..."
+		"useCustomArn": "Usar ARN personalizado...",
+		"customModelId": "Model ID",
+		"useCustomModel": "Use custom model ID..."
 	},
 	"includeMaxOutputTokens": "Incluir tokens máximos de salida",
 	"includeMaxOutputTokensDescription": "Enviar parámetro de tokens máximos de salida en solicitudes API. Algunos proveedores pueden no soportar esto.",

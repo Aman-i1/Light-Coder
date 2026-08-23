@@ -277,6 +277,10 @@
 		},
 		"maxLimits": {
 			"description": "在请求批准继续之前，自动发出请求，最多不超过这些限制。"
+		},
+		"configChanges": {
+			"label": "Configuration",
+			"description": "Allow Light Coder to change its own configuration without asking each time - adding, fixing or removing MCP servers, creating skills, and adjusting a limited set of settings. Credentials and auto-approve settings are never reachable."
 		}
 	},
 	"providers": {
@@ -529,7 +533,8 @@
 			"high": "高",
 			"xhigh": "超高",
 			"medium": "中",
-			"low": "低"
+			"low": "低",
+			"max": "Max"
 		},
 		"verbosity": {
 			"label": "输出详细程度",
@@ -546,7 +551,10 @@
 			"maxTokensLabel": "最大输出 Token",
 			"maxTokensDescription": "Claude Code 响应的最大输出 Token 数量。默认为 8000。"
 		},
-		"retiredRooProviderMessage": "As part of our decision to sunset the Roo Code extension, we also ended the Roo Code Router, which only existed to support the extension. Sorry about the hassle."
+		"retiredRooProviderMessage": "As part of our decision to sunset the Roo Code extension, we also ended the Roo Code Router, which only existed to support the extension. Sorry about the hassle.",
+		"localGroup": "Local",
+		"anthropicCustomModelUse": "Enter the exact model ID your endpoint expects, e.g. claude-opus-5. Pair this with \"Use custom base URL\" above to point Light Coder at a proxy or gateway that serves models Light Coder doesn't ship.",
+		"anthropicCustomModelDesc": "Adjust the context window and max output tokens to match the model. Pricing is reported as $0.00 because Light Coder can't know your endpoint's rates."
 	},
 	"checkpoints": {
 		"timeout": {
@@ -895,7 +903,8 @@
 		"modelId": {
 			"lmStudio": "例：meta-llama-3.1-8b-instruct",
 			"lmStudioDraft": "例：lmstudio-community/llama-3.2-1b-instruct",
-			"ollama": "例：llama3.1"
+			"ollama": "例：llama3.1",
+			"anthropicCustom": "e.g. claude-opus-5"
 		},
 		"numbers": {
 			"maxTokens": "例：4096",
@@ -912,7 +921,9 @@
 	},
 	"labels": {
 		"customArn": "自定义 ARN",
-		"useCustomArn": "使用自定义 ARN..."
+		"useCustomArn": "使用自定义 ARN...",
+		"customModelId": "Model ID",
+		"useCustomModel": "Use custom model ID..."
 	},
 	"includeMaxOutputTokens": "包含最大输出 Token 数",
 	"includeMaxOutputTokensDescription": "在 API 请求中发送最大输出 Token 参数。某些提供商可能不支持此功能。",

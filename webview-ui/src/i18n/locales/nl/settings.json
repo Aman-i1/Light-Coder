@@ -277,6 +277,10 @@
 		},
 		"maxLimits": {
 			"description": "Automatisch verzoeken indienen tot aan deze limieten voordat om goedkeuring wordt gevraagd om door te gaan."
+		},
+		"configChanges": {
+			"label": "Configuration",
+			"description": "Allow Light Coder to change its own configuration without asking each time - adding, fixing or removing MCP servers, creating skills, and adjusting a limited set of settings. Credentials and auto-approve settings are never reachable."
 		}
 	},
 	"providers": {
@@ -529,7 +533,8 @@
 			"high": "Hoog",
 			"xhigh": "Zeer hoog",
 			"medium": "Middel",
-			"low": "Laag"
+			"low": "Laag",
+			"max": "Max"
 		},
 		"verbosity": {
 			"label": "Uitvoerbaarheid",
@@ -546,7 +551,10 @@
 			"maxTokensLabel": "Max Output Tokens",
 			"maxTokensDescription": "Maximaal aantal output-tokens voor Claude Code-reacties. Standaard is 8000."
 		},
-		"retiredRooProviderMessage": "As part of our decision to sunset the Roo Code extension, we also ended the Roo Code Router, which only existed to support the extension. Sorry about the hassle."
+		"retiredRooProviderMessage": "As part of our decision to sunset the Roo Code extension, we also ended the Roo Code Router, which only existed to support the extension. Sorry about the hassle.",
+		"localGroup": "Local",
+		"anthropicCustomModelUse": "Enter the exact model ID your endpoint expects, e.g. claude-opus-5. Pair this with \"Use custom base URL\" above to point Light Coder at a proxy or gateway that serves models Light Coder doesn't ship.",
+		"anthropicCustomModelDesc": "Adjust the context window and max output tokens to match the model. Pricing is reported as $0.00 because Light Coder can't know your endpoint's rates."
 	},
 	"checkpoints": {
 		"timeout": {
@@ -895,7 +903,8 @@
 		"modelId": {
 			"lmStudio": "bijv. meta-llama-3.1-8b-instruct",
 			"lmStudioDraft": "bijv. lmstudio-community/llama-3.2-1b-instruct",
-			"ollama": "bijv. llama3.1"
+			"ollama": "bijv. llama3.1",
+			"anthropicCustom": "e.g. claude-opus-5"
 		},
 		"numbers": {
 			"maxTokens": "bijv. 4096",
@@ -912,7 +921,9 @@
 	},
 	"labels": {
 		"customArn": "Aangepaste ARN",
-		"useCustomArn": "Aangepaste ARN gebruiken..."
+		"useCustomArn": "Aangepaste ARN gebruiken...",
+		"customModelId": "Model ID",
+		"useCustomModel": "Use custom model ID..."
 	},
 	"includeMaxOutputTokens": "Maximale output tokens opnemen",
 	"includeMaxOutputTokensDescription": "Stuur maximale output tokens parameter in API-verzoeken. Sommige providers ondersteunen dit mogelijk niet.",
