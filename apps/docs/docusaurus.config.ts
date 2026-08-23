@@ -15,19 +15,19 @@ import {
 // This runs in Node.js - Don't use client-side code here (browser APIs, JSX...)
 
 const config: Config = {
-	title: "Roo Code Documentation",
-	tagline: "AI-powered autonomous coding agent for VS Code - Complete documentation, guides, and tutorials",
+	title: "Light Coder Documentation",
+	tagline: "Autonomous AI Coding Assistant for VS Code - Complete documentation, guides, and tutorials",
 	favicon: "img/favicon.ico",
 
 	// Set the production url of your site here
-	url: "https://roocodeinc.github.io",
+	url: "https://aman-i1.github.io",
 	// Set the /<baseUrl>/ pathname under which your site is served
 	// For GitHub pages deployment, it is often '/<projectName>/'
-	baseUrl: "/Roo-Code/",
+	baseUrl: "/Light-Coder/",
 
 	// GitHub pages deployment config (if needed)
-	organizationName: "RooCodeInc",
-	projectName: "Roo-Code",
+	organizationName: "Aman-i1",
+	projectName: "Light-Coder",
 
 	onBrokenLinks: "warn",
 	markdown: {
